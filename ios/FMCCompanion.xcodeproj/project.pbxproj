@@ -17,6 +17,7 @@
 		288196ACBF85EAEA3507D904 /* Firmware.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A4B72796C16FD4C9C0E437E /* Firmware.swift */; };
 		29A5F0695D20CD62976866A7 /* Catalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F5480D24AD98E796060A456 /* Catalog.swift */; };
 		2B0F21FD8581E221CA8AE3B6 /* FaceInstall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 728879F0C797B91B298D9709 /* FaceInstall.swift */; };
+		354BD48DDDB72DCCD18B7068 /* Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39A58CD4A79506CB76A6D59F /* Navigation.swift */; };
 		38ABB8F0262BB680D34A9295 /* PhoneServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30DA1CDE26DDC84EF3446F4 /* PhoneServices.swift */; };
 		3B5D6A2DE0ED5040C869738E /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA49EF6F02E958F9DAF1FB07 /* Permissions.swift */; };
 		4362579C1277D88E3644D3B5 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AFECBF78F1324F6CD84462 /* ContentView.swift */; };
@@ -27,6 +28,7 @@
 		876ED2DDDC5F80ABC8F6DD5D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DBEA972FC799568E96B70EE6 /* Assets.xcassets */; };
 		94690F0210B1CB6B222AFA1A /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDFE5E368010B5633223144B /* Store.swift */; };
 		A5F75E2D6DB5DC0CB27D038D /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 1649FF7BFD931ABDEE3ECD6D /* MarkdownUI */; };
+		BF13121E394859B5941AC08A /* DirectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56C61024943CAD48C638D28B /* DirectionsView.swift */; };
 		C53783A1C3D61D4925FC130C /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 1D54B42BE6C7586EF4AEFC81 /* Localizable.xcstrings */; };
 		CEE94ED61DE7141BB77FC827 /* Apps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71CB9B7025162812B720746B /* Apps.swift */; };
 		D6D3564BAC7E915C04695771 /* stock-dials.json in Resources */ = {isa = PBXBuildFile; fileRef = 49774F9C3C84BAA91D96604A /* stock-dials.json */; };
@@ -51,8 +53,10 @@
 		1D54B42BE6C7586EF4AEFC81 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		2BC5DDCA55F73C76DE5A0A1A /* RPCListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RPCListener.swift; sourceTree = "<group>"; };
 		2F4B726EFA119F8A08A0ACE8 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		39A58CD4A79506CB76A6D59F /* Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Navigation.swift; sourceTree = "<group>"; };
 		3D306508B22A1C6013C76A19 /* FMCCompanion.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FMCCompanion.entitlements; sourceTree = "<group>"; };
 		49774F9C3C84BAA91D96604A /* stock-dials.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "stock-dials.json"; sourceTree = "<group>"; };
+		56C61024943CAD48C638D28B /* DirectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectionsView.swift; sourceTree = "<group>"; };
 		57A3D1CF5F5908418B680B52 /* CatalogQueryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogQueryTests.swift; sourceTree = "<group>"; };
 		5F26971BA86A79DF5B639ABB /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		5F5480D24AD98E796060A456 /* Catalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Catalog.swift; sourceTree = "<group>"; };
@@ -115,6 +119,7 @@
 				959119DD04DE62417C85273A /* CatalogView.swift */,
 				B1AFECBF78F1324F6CD84462 /* ContentView.swift */,
 				6BE3FC0819E9791F8B4262D5 /* DevLog.swift */,
+				56C61024943CAD48C638D28B /* DirectionsView.swift */,
 				728879F0C797B91B298D9709 /* FaceInstall.swift */,
 				6A4B72796C16FD4C9C0E437E /* Firmware.swift */,
 				3D306508B22A1C6013C76A19 /* FMCCompanion.entitlements */,
@@ -122,6 +127,7 @@
 				5F26971BA86A79DF5B639ABB /* InfoPlist.xcstrings */,
 				2F4B726EFA119F8A08A0ACE8 /* Keychain.swift */,
 				1D54B42BE6C7586EF4AEFC81 /* Localizable.xcstrings */,
+				39A58CD4A79506CB76A6D59F /* Navigation.swift */,
 				DA49EF6F02E958F9DAF1FB07 /* Permissions.swift */,
 				A30DA1CDE26DDC84EF3446F4 /* PhoneServices.swift */,
 				F90CF751F2B744811AF6461E /* Rescue.swift */,
@@ -281,9 +287,11 @@
 				0AD67CDEC9F904D2ADD95084 /* CatalogView.swift in Sources */,
 				4362579C1277D88E3644D3B5 /* ContentView.swift in Sources */,
 				0747FEE0D73E850B42F007EA /* DevLog.swift in Sources */,
+				BF13121E394859B5941AC08A /* DirectionsView.swift in Sources */,
 				2B0F21FD8581E221CA8AE3B6 /* FaceInstall.swift in Sources */,
 				288196ACBF85EAEA3507D904 /* Firmware.swift in Sources */,
 				1371CC20EE343343ABD1DA2E /* Keychain.swift in Sources */,
+				354BD48DDDB72DCCD18B7068 /* Navigation.swift in Sources */,
 				3B5D6A2DE0ED5040C869738E /* Permissions.swift in Sources */,
 				38ABB8F0262BB680D34A9295 /* PhoneServices.swift in Sources */,
 				1D80FB73F6798157FE257CD1 /* RPCListener.swift in Sources */,

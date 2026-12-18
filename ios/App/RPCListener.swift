@@ -35,6 +35,8 @@ actor KLock {
     private var task: Task<Void, Never>?
     private var holds = WatchHolds()
     private var link: BLELink?
+    /// The open K session while the link is up: Navigation sends on it.
+    private var session: KSession?
     /// slot → package name, from INFO
     private var apps: [Int: String] = [:]
     /// The stub's release, from the same read: PUSH needs 8, Weather's card 9.
@@ -92,6 +94,8 @@ actor KLock {
             }
             apps = state.apps.mapValues(\.name)
             stub = state.stub.version
+            self.session = session
+            defer { if self.session === session { self.session = nil } }
             // the watch is back (a restart, a reconnect): the Watch tab and Firmware page read it again
             WatchModel.shared.linkCameBack()
             _ = try await KLock.shared.run { try await session.ping() } // registers: the stub sends us EVENTs
@@ -185,7 +189,28 @@ actor KLock {
         return weatherCardSlot(stub: stub, apps: apps, granted: granted)
     }
 
+    /// App messages to the running watch app `package` (Navigation's turns to Vela Nav). Dropped while the link is
+    /// down or that app isn't on the watch: Vela Nav asks for everything again when it hears nothing.
+    func sendToApp(_ package: String, _ messages: [Data]) async {
+        guard let session, apps.values.contains(package), !messages.isEmpty else { return }
+        do {
+            try await KLock.shared.run {
+                for m in messages { try await session.send(m) }
+            }
+        } catch {
+            DevLog.shared.log("\(package): send failed: \(error)")
+        }
+    }
+
     private func handle(_ message: Data, slot: Int, _ session: KSession) async {
+        // Vela Nav's own protocol: its asks go to Navigation
+        if message.starts(with: Data("n1".utf8)) {
+            if apps[slot] == nil, let state = try? await KLock.shared.run({ try await readLoader(session) }) {
+                apps = state.apps.mapValues(\.name)
+            }
+            if apps[slot] == Navigator.package { Navigator.shared.receive(message) }
+            return
+        }
         guard message.starts(with: rpcPrefix) else { return }
         // the ~10 s a BLE wake gives, kept until the reply is out
         let bg = UIApplication.shared.beginBackgroundTask(withName: "rpc")
