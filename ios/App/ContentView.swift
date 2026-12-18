@@ -7,9 +7,11 @@ struct FMCCompanionApp: App {
     @State private var account = Account()
     @State private var watch = WatchModel.shared
     @State private var catalog = Catalog()
-    // DEBUG screenshots: `-watch` opens the Watch tab, `-apps` Apps, `-app <name>` that app's page
+    // DEBUG screenshots: `-watch` opens the Watch tab, `-apps` Apps, `-app <name>` that app's page, `-directions`
+    // Directions
     @State private var tab = CommandLine.arguments.contains("-watch") ? 1
-        : CommandLine.arguments.contains(where: { $0 == "-apps" || $0 == "-app" }) ? 2 : 0
+        : CommandLine.arguments.contains(where: { $0 == "-apps" || $0 == "-app" }) ? 2
+        : CommandLine.arguments.contains("-directions") ? 3 : 0
     /// The catalog's navigation: face ids. A link to a face replaces it.
     @State private var path: [String] = []
 
@@ -29,6 +31,9 @@ struct FMCCompanionApp: App {
                     .tabItem { Label("Apps", systemImage: "square.grid.3x3.fill") }
                     .badge(Permissions.shared.pending.count)
                     .tag(2)
+                DirectionsTab()
+                    .tabItem { Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") }
+                    .tag(3)
                 ContentView()
                     .tabItem { Label("Watch", systemImage: "applewatch") }
                     .tag(1)
