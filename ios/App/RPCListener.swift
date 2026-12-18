@@ -35,6 +35,7 @@ actor KLock {
     private var task: Task<Void, Never>?
     private var holds = WatchHolds()
     private var link: BLELink?
+    /// The open K session while the link is up: Navigation sends on it.
     private var session: KSession?
     private var telling: Task<Void, Never>?
     /// slot → package name, from INFO
@@ -248,7 +249,28 @@ actor KLock {
         }
     }
 
+    /// App messages to the running watch app `package` (Navigation's turns to Vela Nav). Dropped while the link is
+    /// down or that app isn't on the watch: Vela Nav asks for everything again when it hears nothing.
+    func sendToApp(_ package: String, _ messages: [Data]) async {
+        guard let session, apps.values.contains(package), !messages.isEmpty else { return }
+        do {
+            try await KLock.shared.run {
+                for m in messages { try await session.send(m) }
+            }
+        } catch {
+            DevLog.shared.log("\(package): send failed: \(error)")
+        }
+    }
+
     private func handle(_ message: Data, slot: Int, _ session: KSession) async {
+        // Vela Nav's own protocol: its asks go to Navigation
+        if message.starts(with: Data("n1".utf8)) {
+            if apps[slot] == nil, let state = try? await KLock.shared.run({ try await readLoader(session) }) {
+                apps = state.apps.mapValues(\.name)
+            }
+            if apps[slot] == Navigator.package { Navigator.shared.receive(message) }
+            return
+        }
         guard message.starts(with: rpcPrefix) else { return }
         let figos = slot == Int(figosSlot)
         if figos, let on = parseFigosFind(message) { return await ring(on, session) }
