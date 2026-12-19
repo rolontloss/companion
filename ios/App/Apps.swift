@@ -92,7 +92,7 @@ struct WatchApp: Identifiable {
 
     /// The loader package with this order in it (cmf-watch-sdk docs/app-order.md); as it is when it has no table.
     /// Every loader the phone installs goes through here, or an update would put the menu back in slot order.
-    func patched(_ loader: Data) -> Data { (try? setOrder(loader, names: Array(names.prefix(16)))) ?? loader }
+    func patched(_ loader: Data) -> Data { (try? setOrder(loader, names: Array(names.prefix(orderCapacity(loader))))) ?? loader }
 
     /// The order goes inside the loader: the store's loader with the table patched, installed to slot 0xFF.
     func send(_ watch: WatchModel) async {
@@ -105,8 +105,15 @@ struct WatchApp: Identifiable {
             status = String(localized: "Couldn't load the App Loader from fmc.tools to send the order. Pull to refresh to try again.")
             return
         }
+        // the order rides in the fmc.tools loader: on a watch running another build (one installed from a file), sending
+        // it would replace that build, so the order waits on the phone
+        if let mine = watch.loader?.loader, let store = parseHeader(loader), mine.size != store.size {
+            status = String(localized: "Your watch has a different App Loader than fmc.tools. Sending the order would replace it, so the order stays on this phone.")
+            DevLog.shared.log("app order held: watch loader \(mine.size) B, fmc.tools loader \(store.size) B")
+            return
+        }
         do {
-            try await FirmwareModel.install(try setOrder(loader, names: Array(names.prefix(16)))) { _ in }
+            try await FirmwareModel.install(try setOrder(loader, names: Array(names.prefix(orderCapacity(loader))))) { _ in }
             DevLog.shared.log("app order sent: \(names.joined(separator: ", "))")
             unsent = false
             status = nil
