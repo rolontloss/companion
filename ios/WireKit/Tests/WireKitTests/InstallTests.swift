@@ -130,7 +130,7 @@ struct PushVectors: Decodable {
     let trailer: Trailer
     struct Card: Decodable {
         let note: String; let at: String; let start: String
-        let now: [Double]?; let hours: [[Double]]; let hex: String?
+        let now: [Double]?; let hours: [[Double]]; let fahrenheit: Bool; let hex: String?
     }
     let weather_icons: [[Int]]; let weather_cards: [Card]
     let command: Int; let widget: [W]; let payload: [P]; let replies: [R]; let blob: [B]; let http_widget: [H]

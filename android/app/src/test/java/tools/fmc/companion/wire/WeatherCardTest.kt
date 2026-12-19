@@ -26,7 +26,7 @@ class WeatherCardTest {
             val at = LocalDateTime.parse(c.getString("at"))
             val (hour, current) = currentHours(forecast, at.atZone(ZoneOffset.UTC))
             weatherHours(hour, current, 4)?.let { records += it }
-            assertEquals(if (c.isNull("hex")) null else c.getString("hex"), weatherCard(records, at.hour)?.hex(), c.getString("note"))
+            assertEquals(if (c.isNull("hex")) null else c.getString("hex"), weatherCard(records, at.hour, c.getBoolean("fahrenheit"))?.hex(), c.getString("note"))
         }
     }
 

@@ -149,8 +149,9 @@ import WireKit
         let time = Date.now // one for both, or they could fall on either side of an hour
         guard let w = forecast(at: time) else { return nil }
         let hours = w.hours.flatMap { weatherRecord($0, limit: 4) }
+        let fahrenheit = Self.storage.get(weatherPackage, weatherUnitKey)?.first == 1 // the unit Weather shows
         return weatherCard([weatherRecord(w.now)] + (hours.map { [$0] } ?? []),
-                           hour: Calendar.current.component(.hour, from: time))
+                           hour: Calendar.current.component(.hour, from: time), fahrenheit: fahrenheit)
     }
 
     private func fetchForecast(locate: Bool) async throws {

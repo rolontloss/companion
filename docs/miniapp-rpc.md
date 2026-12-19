@@ -444,7 +444,10 @@ Both text fields are UTF-8, at most 9 bytes cut at a code point, NUL-padded. The
 | first | `Now` | the current record: `temp` (0.1°) rounded to a whole degree, halves away from zero, never `-0`; its `code` |
 | up to three more | `HH:00`, 24 h, zero-padded, wraps at midnight | the hourly entries after the one of the hour that contains now: `temp`, `code` |
 
-The value is the integer and `°` (`C2 B0`), no unit; the stub draws its own glyph for it. Hours count on the phone's
+The value is the integer and `°` (`C2 B0`), no unit; the stub draws its own glyph for it. Weather lets its user pick
+°F, and stores that in its own `storage` on the phone: key `unit`, one byte, `01` for Fahrenheit (`00` or no value:
+Celsius). With `01` the phone writes °F, F = C × 9/5 + 32: now from the current record's 0.1 °C (in 0.01 °F), an hour
+from its entry's whole °C, both rounded as above, so the watch writes the same bytes. Hours count on the phone's
 clock: a stale forecast drops the hours that passed, and fewer known hours give fewer columns. No current record:
 nothing is written.
 

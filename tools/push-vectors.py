@@ -105,6 +105,15 @@ cards = [
      [(2, 0, 1), (1, 0, 1)], [("Now", 0, "3" + D)]),
     ("no current weather: nothing to write", "2026-11-22T12:30", "2026-11-22T12:00", None, [(1, 0), (2, 0)], None),
 ]
+# The same in °F, when Weather stored its unit as Fahrenheit: from the same whole-degree hours, rounded the same way.
+cards_f = [
+    ("golden in Fahrenheit", "2026-11-22T22:40", "2026-11-22T22:00", (-2.5, 73),
+     [(-2.0, 3), (-3.5, 3), (-5.4, 0), (-0.4, 95), (4, 1)],
+     [("Now", 6, "28" + D), ("23:00", 2, "25" + D), ("00:00", 0, "23" + D), ("01:00", 7, "32" + D)]),
+    ("Fahrenheit: never -0, halves away from zero, three digits", "2026-11-22T07:00", "2026-11-22T07:00", (-17.8, 3),
+     [(-20, 3), (-18, 3), (-19, 3), (38, 3)],
+     [("Now", 2, "0" + D), ("08:00", 2, "0" + D), ("09:00", 2, "-2" + D), ("10:00", 2, "100" + D)]),
+]
 # Weather's icons by WMO code, as [code, by day, at night]: both ends of every range and their neighbours. Night only
 # has a drawing for 0 and 1, appended as 8 and 9.
 icons = {0: [0], 1: [1, 2], 3: [45, 48], 4: [51, 53, 57], 5: [61, 67, 80, 82], 6: [71, 77, 85, 86], 7: [95, 96, 99],
@@ -150,9 +159,9 @@ out = {
     "replies": [{"hex": "00", "ok": True}, {"hex": "0a60ea0000", "later_ms": 60000}, {"hex": "07", "refused": 7},
                 {"hex": "01", "refused": 1}, {"hex": "02", "refused": 2}, {"hex": "", "refused": 255}],
     "weather_icons": sorted([code, index, {0: 8, 1: 9}.get(index, index)] for index, codes in icons.items() for code in codes),
-    "weather_cards": [{"note": note, "at": at, "start": start, "now": now, "hours": hours,
+    "weather_cards": [{"note": note, "at": at, "start": start, "now": now, "hours": hours, "fahrenheit": f,
                        "hex": install.columns_record(want).hex() if want else None}
-                      for note, at, start, now, hours, want in cards],
+                      for f, group in ((False, cards), (True, cards_f)) for note, at, start, now, hours, want in group],
     "trailer": {"stub": package.STUB_TRAILER, "package": packed.hex(), "plain": plain.hex(), "damaged": damaged},
     "blob": blob_records,
     "http_widget": [

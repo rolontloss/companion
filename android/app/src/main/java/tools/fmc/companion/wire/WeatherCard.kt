@@ -11,6 +11,12 @@ import java.time.temporal.ChronoUnit
 /** The store's package that gets the card. */
 const val WEATHER_PACKAGE = "weather"
 
+/** The key Weather keeps its unit under in its storage on the phone: one byte, 1 for Fahrenheit; 0 or none, Celsius. */
+const val WEATHER_UNIT_KEY = "unit"
+
+/** Halves away from zero, never "-0": [x] in 1/[d] degrees to whole degrees. */
+private fun rounded(x: Int, d: Int): Int = if (x >= 0) (x + d / 2) / d else -((d / 2 - x) / d)
+
 /** A forecast's hours from the one that contains [now], counted on the phone's clock (a cached copy may start hours
  *  back), and the first one's own hour (0–23), so one that only starts after this hour doesn't pass for it. An empty
  *  list when every hour of it has passed. */
@@ -38,11 +44,13 @@ internal fun weatherIcon(code: Int, night: Boolean): Int = when (code) {
 /** Now, then the next three hours after the one that contains now (fewer when fewer are known), from the records
  *  `weather` answers at [hour] (0–23) of the phone's clock. Night is only what an hourly entry's bit says; for Now
  *  that of the entry that contains now, day without one. null without the current record: then the phone writes
- *  nothing. */
-fun weatherCard(records: List<ByteArray>, hour: Int): ByteArray? {
+ *  nothing. [fahrenheit]: the values in °F (F = C × 9/5 + 32) from the same records, rounded the same way. */
+fun weatherCard(records: List<ByteArray>, hour: Int, fahrenheit: Boolean = false): ByteArray? {
     val now = records.firstOrNull { it.size >= 4 && it.u8(0) == 0 } ?: return null
     val tenths = now.le16(1).toShort().toInt()
-    val degrees = if (tenths >= 0) (tenths + 5) / 10 else -((5 - tenths) / 10) // halves away from zero, never "-0"
+    val degrees = if (fahrenheit) rounded(tenths * 18 + 3200, 100) else rounded(tenths, 10)
+    // an hour is whole °C already
+    fun whole(c: Byte): Int = if (fahrenheit) rounded(c.toInt() * 180 + 3200, 100) else c.toInt()
     val next = mutableListOf<WidgetColumn>()
     var nightNow = false
     records.firstOrNull { it.size >= 5 && it.u8(0) == 2 }?.let { h ->
@@ -57,7 +65,7 @@ fun weatherCard(records: List<ByteArray>, hour: Int): ByteArray? {
             // not String.format: some locales have digits of their own
             val caption = "${((h.u8(1) + i) % 24).toString().padStart(2, '0')}:00"
             val night = h.u8(at + 2) and 0x80 != 0
-            next += WidgetColumn(caption, weatherIcon(h.u8(at + 1), night), "${h[at].toInt()}°")
+            next += WidgetColumn(caption, weatherIcon(h.u8(at + 1), night), "${whole(h[at])}°")
         }
     }
     return columnsRecord(listOf(WidgetColumn("Now", weatherIcon(now.u8(3), nightNow), "$degrees°")) + next)

@@ -22,7 +22,7 @@ import Testing
             records.append(r)
         }
         let hour = calendar.component(.hour, from: at)
-        #expect(weatherCard(records, hour: hour) == c.hex.map(hex), "\(c.note)")
+        #expect(weatherCard(records, hour: hour, fahrenheit: c.fahrenheit) == c.hex.map(hex), "\(c.note)")
     }
     for i in p.weather_icons {
         #expect(weatherIcon(i[0], night: false) == i[1], "WMO \(i[0])")

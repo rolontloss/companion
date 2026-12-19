@@ -51,6 +51,8 @@ import tools.fmc.companion.wire.rgb565
 import tools.fmc.companion.wire.u8
 import tools.fmc.companion.wire.weatherArgs
 import tools.fmc.companion.wire.weatherCard
+import tools.fmc.companion.wire.WEATHER_PACKAGE
+import tools.fmc.companion.wire.WEATHER_UNIT_KEY
 
 // The miniapp services on Android (docs/miniapp-rpc.md, "Methods"). The dispatcher (wire/Rpc.kt answer) has
 // checked the grant and the OS permission before any of these runs.
@@ -229,7 +231,8 @@ class PhoneServices(private val context: Context, private val grants: Grants) : 
     suspend fun weatherCardRecord(): ByteArray? = try {
         val f = currentForecast(locate = false)
         val now = ZonedDateTime.now() // one for both, or they could fall on either side of an hour
-        weatherCard(forecastRecords(f.json, f.at, now, days = 0, hours = 4), now.hour)
+        val fahrenheit = state.storage.get(WEATHER_PACKAGE, WEATHER_UNIT_KEY)?.firstOrNull() == 1.toByte() // the unit Weather shows
+        weatherCard(forecastRecords(f.json, f.at, now, days = 0, hours = 4), now.hour, fahrenheit)
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (_: Exception) {

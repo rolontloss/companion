@@ -7,6 +7,12 @@ import Foundation
 /// The store's package that gets the card.
 public let weatherPackage = "weather"
 
+/// The key Weather keeps its unit under in its storage on the phone: one byte, 1 for Fahrenheit; 0 or none, Celsius.
+public let weatherUnitKey = "unit"
+
+/// Halves away from zero, never "-0": `x` in 1/`d` degrees to whole degrees.
+private func rounded(_ x: Int, _ d: Int) -> Int { x >= 0 ? (x + d / 2) / d : -((d / 2 - x) / d) }
+
 /// A forecast's hours from the one that contains `now`, counted on the phone's clock: a cached copy may start hours
 /// back. `hour` is the first one's own, so one that only starts after this hour doesn't pass for it. nil when every
 /// hour of it has passed.
@@ -35,12 +41,14 @@ func weatherIcon(_ code: Int, night: Bool) -> Int {
 /// Now, then the next three hours after the one that contains now (fewer when fewer are known), from the records
 /// `weather` answers at `hour` (0–23) of the phone's clock. Night is only what an hourly entry's bit says; for Now
 /// that of the entry that contains now, day without one. nil without the current record: then the phone writes
-/// nothing.
-public func weatherCard(_ records: [Data], hour: Int) -> Data? {
+/// nothing. `fahrenheit`: the values in °F (F = C × 9/5 + 32) from the same records, rounded the same way.
+public func weatherCard(_ records: [Data], hour: Int, fahrenheit: Bool = false) -> Data? {
     let records = records.map { [UInt8]($0) }
     guard let now = records.first(where: { $0.first == 0 && $0.count >= 4 }) else { return nil }
     let tenths = Int(Int16(bitPattern: UInt16(now[1]) | UInt16(now[2]) << 8))
-    let degrees = tenths >= 0 ? (tenths + 5) / 10 : -((5 - tenths) / 10) // halves away from zero, never "-0"
+    let degrees = fahrenheit ? rounded(tenths * 18 + 3200, 100) : rounded(tenths, 10)
+    // an hour is whole °C already
+    func whole(_ c: UInt8) -> Int { fahrenheit ? rounded(Int(Int8(bitPattern: c)) * 180 + 3200, 100) : Int(Int8(bitPattern: c)) }
     var next: [WidgetColumn] = [], nightNow = false
     if let h = records.first(where: { $0.first == 2 && $0.count >= 5 }) {
         // how far entry 0 is ahead of the hour that contains now: 0 unless the forecast only starts later
@@ -50,7 +58,7 @@ public func weatherCard(_ records: [Data], hour: Int) -> Data? {
             let i = later - ahead, at = 2 + 3 * i
             next.append(WidgetColumn(caption: String(format: "%02d:00", (Int(h[1]) + i) % 24),
                                      icon: weatherIcon(Int(h[at + 1]), night: h[at + 2] & 0x80 != 0),
-                                     value: "\(Int8(bitPattern: h[at]))\u{B0}"))
+                                     value: "\(whole(h[at]))\u{B0}"))
         }
     }
     let first = WidgetColumn(caption: "Now", icon: weatherIcon(Int(now[3]), night: nightNow), value: "\(degrees)\u{B0}")
