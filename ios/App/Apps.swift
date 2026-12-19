@@ -91,7 +91,7 @@ struct WatchApp: Identifiable {
 
     /// The loader package with this order in it (cmf-watch-sdk docs/app-order.md); as it is when it has no table.
     /// Every loader the phone installs goes through here, or an update would put the menu back in slot order.
-    func patched(_ loader: Data) -> Data { (try? setOrder(loader, names: Array(names.prefix(16)))) ?? loader }
+    func patched(_ loader: Data) -> Data { (try? setOrder(loader, names: Array(names.prefix(orderCapacity(loader))))) ?? loader }
 
     /// The order goes inside the loader: the store's loader with the table patched, installed to slot 0xFF.
     func send(_ watch: WatchModel) async {
@@ -112,7 +112,7 @@ struct WatchApp: Identifiable {
             return
         }
         do {
-            try await FirmwareModel.install(try setOrder(loader, names: Array(names.prefix(16)))) { _ in }
+            try await FirmwareModel.install(try setOrder(loader, names: Array(names.prefix(orderCapacity(loader))))) { _ in }
             DevLog.shared.log("app order sent: \(names.joined(separator: ", "))")
             unsent = false
             status = nil

@@ -39,6 +39,7 @@ actor KLock {
     private var apps: [Int: String] = [:]
     /// The stub's release, from the same read: PUSH needs 8, Weather's card 9.
     private var stub: UInt32 = 1
+    private var model: UInt8 = modelWp2
 
     /// Nothing while an install, a face or a firmware update has the watch (`stop`), whoever asks.
     func start() {
@@ -70,6 +71,7 @@ actor KLock {
         guard let state else { return }
         apps = state.apps.mapValues(\.name)
         stub = state.stub.version
+        model = state.stub.model
         if task == nil { start() }
     }
 
@@ -92,6 +94,7 @@ actor KLock {
             }
             apps = state.apps.mapValues(\.name)
             stub = state.stub.version
+            model = state.stub.model
             // the watch is back (a restart, a reconnect): the Watch tab and Firmware page read it again
             WatchModel.shared.linkCameBack()
             _ = try await KLock.shared.run { try await session.ping() } // registers: the stub sends us EVENTs
@@ -182,7 +185,7 @@ actor KLock {
         guard !WatchModel.shared.installing else { return nil }
         let phone = PhoneServices.shared
         let granted = phone.grants(weatherPackage)["weather"] == true && phone.osAllowed("weather")
-        return weatherCardSlot(stub: stub, apps: apps, granted: granted)
+        return weatherCardSlot(stub: stub, model: model, apps: apps, granted: granted)
     }
 
     private func handle(_ message: Data, slot: Int, _ session: KSession) async {

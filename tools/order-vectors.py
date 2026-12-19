@@ -15,9 +15,11 @@ def loader(image):
     return p.pack(image, name="loader", version=1, entry=0, kind=p.KIND_LOADER, relocs=[4, 8])
 
 
+SHORT, LONG = p.ORDER_SHORT, p.ORDER_LONG  # 16 fields; 24 in a Watch 3 Pro loader from stub 20, then ORDER_END
 plain = loader(head + tail)
-ordered = loader(head + p.ORDER_MAGIC + bytes(24 * p.ORDER_MAX) + tail)
-twice = loader(head + p.ORDER_MAGIC + bytes(24 * p.ORDER_MAX) + p.ORDER_MAGIC + bytes(24 * p.ORDER_MAX) + tail)
+ordered = loader(head + p.ORDER_MAGIC + bytes(24 * SHORT) + tail)
+long = loader(head + p.ORDER_MAGIC + bytes(24 * LONG) + p.ORDER_END + tail)
+twice = loader(head + p.ORDER_MAGIC + bytes(24 * SHORT) + p.ORDER_MAGIC + bytes(24 * SHORT) + tail)
 cut = loader(head + p.ORDER_MAGIC + bytes(100))
 
 ok = [["vibration-lab", "hello"], [], ["погода", "a" * 23], [f"app{i}" for i in range(16)]]
@@ -26,10 +28,14 @@ bad = [(plain, ["hello"], "no WP2ORDER: a loader older than the app order"),
        (cut, ["hello"], "the table runs past the image"),
        (ordered, [f"app{i}" for i in range(17)], "17 names"),
        (ordered, ["a" * 24], "a name of 24 bytes"),
-       (ordered, [""], "an empty name")]
+       (ordered, [""], "an empty name"),
+       (long, [f"app{i}" for i in range(LONG + 1)], f"{LONG + 1} names in a {LONG}-field table")]
 out = {
     "loader": ordered.hex(),
     "ok": [{"names": n, "hex": p.set_order(ordered, n).hex()} for n in ok],
+    "long": long.hex(),
+    "long_ok": [{"names": n, "hex": p.set_order(long, n).hex()}
+                for n in [["weather"], [f"app{i}" for i in range(SHORT)], [f"app{i}" for i in range(LONG)]]],
     "bad": [{"loader": l.hex(), "names": n, "note": why} for l, n, why in bad],
 }
 for b in bad:
