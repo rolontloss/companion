@@ -81,7 +81,7 @@ let header = hex(pkg.info_reply_hex).dropFirst()
 
 @Test func stubEightHasSixteenSlots() async throws {
     #expect([1, 6, 7, 8, 9, 19, 20].map { appSlots(stub: $0, model: modelWp2) } == [8, 8, 8, 16, 16, 16, 16])
-    #expect([8, 19, 20, 21].map { appSlots(stub: $0, model: modelWp3) } == [16, 16, 24, 24], "24 on a Watch 3 Pro from stub 20")
+    #expect([8, 20, 21, 22].map { appSlots(stub: $0, model: modelWp3) } == [16, 16, 24, 24], "24 on a Watch 3 Pro from stub 21")
     let f = FakeInstaller()
     f.stub = Data([0, 8, 0, 0, 0, 4])
     for i in 0..<8 {
@@ -103,7 +103,7 @@ private struct OrderVectors: Decodable {
     struct Ok: Decodable { let names: [String]; let hex: String }
     struct Bad: Decodable { let loader: String; let names: [String]; let note: String }
     let loader: String; let ok: [Ok]; let bad: [Bad]
-    /// A Watch 3 Pro loader from stub 20: 24 fields, then ORDEREND.
+    /// A Watch 3 Pro loader from stub 21: 24 fields, then ORDEREND.
     let long: String; let long_ok: [Ok]
 }
 
