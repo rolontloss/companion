@@ -63,7 +63,7 @@ private struct WatchSection: View {
                 Label("Open Vela Nav on the watch to get the turns there.", systemImage: "exclamationmark.circle")
                     .foregroundStyle(.orange)
             case .busy:
-                Label("Something covers Vela Nav on the watch. The turns go again when it's back.",
+                Label("A call or an alert covers Vela Nav on the watch. The turns go again when it closes.",
                       systemImage: "pause.circle")
                     .foregroundStyle(.orange)
             }
@@ -127,7 +127,7 @@ private struct DriveSection: View {
             Button("End", role: .destructive) { nav.stop() }
         } footer: {
             Text("Location stays on while the drive runs, also with the phone locked. The watch gets the turns, road names, "
-                + "distances and the route's shape in metres from where you started. It never gets latitude and longitude "
+                + "distances and the route's shape in meters from where you started. It never gets latitude and longitude "
                 + "or the destination's name. Anyone nearby with a Bluetooth receiver could read the same.")
         }
     }
