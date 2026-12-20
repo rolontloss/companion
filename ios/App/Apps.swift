@@ -1,5 +1,6 @@
 import MarkdownUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import WireKit
 
@@ -897,7 +898,16 @@ struct AppView: View {
             if listing != nil {
                 Section { NavigationLink("View in the Store", value: "store:\(name)") }
             }
-            let settings = PhoneServices.storage.settings(name)
+            if name == Accent.package {
+                Section {
+                    AccentPicker()
+                } header: {
+                    Text("Accent color")
+                } footer: {
+                    Text("The watch takes it the next time Accent opens.")
+                }
+            }
+            let settings = PhoneServices.storage.settings(name).filter { !(name == Accent.package && $0 == Accent.key) }
             if !settings.isEmpty {
                 Section {
                     ForEach(settings, id: \.self) { SettingField(package: name, key: $0) }
@@ -1071,6 +1081,146 @@ private struct InfoStrip: View {
         }
         .frame(width: 104, alignment: .top)
         .overlay(alignment: .trailing) { Divider().frame(height: 36).frame(maxHeight: .infinity) }
+    }
+}
+
+/// The watch-wide accent color (watch app `accent`): Follow face or one of eight colors, saved in that app's store
+/// under `accent`, where the watch app reads it.
+struct AccentPicker: View {
+    /// A palette index, or `custom` for the user's own color.
+    @State private var chosen: Int?
+    @State private var problem: String?
+    /// The user's own color, sRGB.
+    @State private var own: UInt32?
+    @State private var hexText = ""
+    @FocusState private var typing: Bool
+    private static let custom = -1
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 12) {
+                ForEach(Accent.choices.indices, id: \.self) { i in
+                    Button { pick(i) } label: { swatch(i) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Accent.choices[i].name)
+                        .accessibilityAddTraits(chosen == i ? .isSelected : [])
+                }
+            }
+            Divider().padding(.vertical, 4)
+            HStack(spacing: 12) {
+                ColorPicker(selection: Binding(get: { Self.color(own ?? 0xFF4419) },
+                                               set: { if let v = Self.rgb($0) { setOwn(v) } }),
+                            supportsOpacity: false) {
+                    HStack(spacing: 10) {
+                        ZStack {
+                            Circle().fill(Self.color(own ?? 0x808080))
+                            if chosen == Self.custom {
+                                Circle().strokeBorder(Color.primary, lineWidth: 3).padding(-6)
+                            }
+                        }
+                        .frame(width: 28, height: 28)
+                        .padding(6)
+                        Text("Custom")
+                    }
+                }
+            }
+            TextField("Hex, like #22CFE0", text: $hexText)
+                .font(.body.monospaced())
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .focused($typing)
+                .onSubmit(typed)
+                .onChange(of: typing) { _, now in if !now { typed() } }
+            if let own {
+                let shown = Accent.onWatch(own)
+                let ratio = Accent.contrastOnBlack(shown)
+                Text(String(format: String(localized: "The watch shows #%06X, contrast %.1f:1 on its black screen."), shown, ratio))
+                    .font(.footnote).foregroundStyle(.secondary)
+                if ratio < 3 {
+                    Text("Too dark to read as text on the watch.").font(.footnote).foregroundStyle(.orange)
+                }
+            }
+            if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+        }
+        .padding(.vertical, 6)
+        .onAppear {
+            let stored = PhoneServices.storage.get(Accent.package, Accent.key).flatMap { String(data: $0, encoding: .utf8) }
+            if let v = stored.flatMap(Accent.hex) {
+                own = v
+                hexText = String(format: "#%06X", v)
+                chosen = Self.custom
+            } else {
+                chosen = stored.flatMap(Accent.choice)
+            }
+        }
+    }
+
+    private static func color(_ rgb: UInt32) -> Color {
+        Color(red: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
+    }
+
+    /// sRGB of a picked color; a wide-gamut pick is clamped to sRGB.
+    private static func rgb(_ color: Color) -> UInt32? {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        func byte(_ v: CGFloat) -> UInt32 { UInt32((min(max(v, 0), 1) * 255).rounded()) }
+        return byte(r) << 16 | byte(g) << 8 | byte(b)
+    }
+
+    private func typed() {
+        let t = hexText.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty { return }
+        guard let v = Accent.hex(t.hasPrefix("#") ? t : "#" + t) else {
+            problem = String(localized: "Not a hex color. Use six digits, like #22CFE0.")
+            return
+        }
+        setOwn(v)
+    }
+
+    private func setOwn(_ v: UInt32) {
+        do {
+            try PhoneServices.storage.put(Accent.package, Accent.key, Accent.value(rgb: v))
+            own = v
+            hexText = String(format: "#%06X", v)
+            chosen = Self.custom
+            problem = nil
+        } catch {
+            problem = String(localized: "Not saved: the app's storage on this phone is full.")
+        }
+    }
+
+    private func swatch(_ i: Int) -> some View {
+        let c = Accent.choices[i]
+        let color = c.rgb.map(Self.color)
+        return VStack(spacing: 6) {
+            ZStack {
+                if let color {
+                    Circle().fill(color)
+                } else {
+                    Circle().strokeBorder(Color.secondary, lineWidth: 6)
+                }
+                if chosen == i {
+                    Circle().strokeBorder(Color.primary, lineWidth: 3).padding(-6)
+                }
+            }
+            .frame(width: 40, height: 40)
+            .padding(6)
+            Text(c.name).font(.caption).foregroundStyle(chosen == i ? .primary : .secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    private func pick(_ i: Int) {
+        guard let value = Accent.value(i) else { return }
+        do {
+            try PhoneServices.storage.put(Accent.package, Accent.key, value)
+            chosen = i
+            problem = nil
+        } catch {
+            problem = String(localized: "Not saved: the app's storage on this phone is full.")
+        }
     }
 }
 

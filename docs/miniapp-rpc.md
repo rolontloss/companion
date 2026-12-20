@@ -324,7 +324,10 @@ link; then it opens the app's page (where headers are set). The app reads it wit
 of `a–z 0–9 - _ .`; key as above; value 1–512 bytes of UTF-8 without control characters; one of each, else the link
 is ignored, and so is a value that looks like a token (`Bearer …` or a JSON Web Token), with a note that a token goes
 in Headers. The same keys can be typed on the app's page: it lists, under Settings, every key the app has read and
-never written. A watch app that needs a value from the user just reads its key; nothing to declare. iOS only so far.
+never written. A watch app that needs a value from the user just reads its key; nothing to declare. iOS only so far. The watch app
+`accent` gets a color picker on its page instead of a text field for its key `accent` (the watch-wide accent color,
+cmf-watch-sdk docs/accent-color.md); it stores the color's name, as a link or the text field would, or for a color of the
+user's own `#RRGGBB` (the system color picker or a typed hex value; the watch needs a loader with accent setting version 2 for it).
 
 ### `0x51 notify`
 
