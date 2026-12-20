@@ -8,3 +8,4 @@ build/
 local.mk
 keystore.properties
 *.jks
+ios/Bundled/
