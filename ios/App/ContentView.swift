@@ -60,6 +60,7 @@ struct FMCCompanionApp: App {
                 Text("Nothing was saved. A token goes in Headers on the app's page, never in a link or QR code. If this link was shared or saved anywhere, delete that token and make a new one.")
             }
             .onChange(of: Permissions.shared.open) { if $1 != nil { tab = 2 } }
+            .onChange(of: Navigator.shared.showTab) { if $1 { tab = 3; Navigator.shared.showTab = false } }
             .environment(account)
             .environment(watch)
             .environment(catalog)

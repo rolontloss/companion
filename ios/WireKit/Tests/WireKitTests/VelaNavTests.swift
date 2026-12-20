@@ -68,3 +68,49 @@ private let steps: [(distance: Double, text: String)] = [(0, ""), (600, "Head no
     for y in [700.0, 850, 995] { last = f.update(lat: c(-500, y).lat, lon: c(-500, y).lon, courseDeg: 0).state }
     #expect(last.flags.contains(.arrived))
 }
+
+@Test func navProgressCountsInTheThinnedLine() {
+    // 2001 points 5 m apart, due north: 10 km, more than the watch's line holds
+    let pts = (0...2000).map { c(0, Double($0) * 5) }
+    var f = Follower(route: NavRoute(coords: pts, steps: [(0, ""), (10_000, "Head north")], seconds: 600))
+    let line = f.line()
+    #expect(line.count == Follower.lineMax)
+    #expect(line.first! == (0, 0) && abs(line.last!.y - 10_000) <= 1)
+    // halfway along: the first line point ahead is about halfway through the thinned line, not index ~1000
+    var s = f.update(lat: c(0, 0).lat, lon: c(0, 0).lon, courseDeg: 0).state
+    for y in stride(from: 250.0, through: 5_000, by: 250) {
+        s = f.update(lat: c(0, y).lat, lon: c(0, y).lon, courseDeg: 0).state
+    }
+    #expect(s.progress < line.count)
+    #expect(abs(line[s.progress].y - 5_000) <= 25)
+    #expect(line[s.progress].y > 5_000 - 1)
+    #expect(line[max(0, s.progress - 1)].y <= 5_000)
+}
+
+@Test func navOwedKeepsOnlyTheNewest() {
+    var o = VelaOwed()
+    #expect(o.take() == nil)
+    // a minute of states while the watch was paused: one state goes after it, not sixty
+    for _ in 0..<60 { o.owe(state: true) }
+    #expect(o.take() == .update(places: false, state: true))
+    #expect(o.take() == nil)
+    o.owe(places: true)
+    o.owe(state: true)
+    #expect(o.take() == .update(places: true, state: true))
+    // a snapshot carries everything
+    o.owe(state: true)
+    o.owe(snapshot: true)
+    o.owe(places: true)
+    #expect(o.take() == .snapshot)
+    #expect(o.take() == nil)
+}
+
+@Test func velaClampsAtTheFieldsLargestValue() {
+    var e = VelaEncoder()
+    let s = DriveState(flags: [.active], maneuver: .straight, distM: 70_000, remainingM: 900_000, remainingS: 80_000,
+                       x: 0, y: 0, courseDeg: 0, progress: 0)
+    let d = [UInt8](e.state(s))
+    #expect(Array(d[6...7]) == [0xFF, 0xFF])
+    #expect(Array(d[11...14]) == [0xFF, 0xFF, 0xFF, 0xFF])
+    #expect([UInt8](e.places(home: true, work: false, status: .onPhone)).suffix(2) == [1, 3])
+}

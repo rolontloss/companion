@@ -114,12 +114,15 @@ public actor KSession: Channel {
         return (r[r.startIndex + 1], r[r.startIndex + 2])
     }
 
-    /// One message to the running app; FULL and PAUSED are retried for `wait`.
-    public func send(_ data: Data) async throws {
+    /// One message to the running app; FULL and PAUSED are retried for 10 s.
+    public func send(_ data: Data) async throws { try await send(data, slot: 0xFF) }
+
+    /// The same, to the app in `slot` only: NO_APP when another app runs.
+    public func send(_ data: Data, slot: UInt8) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         var delay = Duration.milliseconds(20)
         while true {
-            let r = try await request(Cmd.msg, Data([0xFF]) + data)
+            let r = try await request(Cmd.msg, Data([slot]) + data)
             switch Status(rawValue: r.first ?? 0xFF) {
             case .ok?: return
             case .noApp?: throw WireError.noApp
