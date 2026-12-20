@@ -77,6 +77,7 @@ struct FMCCompanionApp: App {
                     Button("OK") {}
                 }
             } message: { Text($0.message) }
+            .onChange(of: Navigator.shared.showTab) { if $1 { tab = 3; Navigator.shared.showTab = false } }
             .environment(account)
             .environment(watch)
             .environment(catalog)

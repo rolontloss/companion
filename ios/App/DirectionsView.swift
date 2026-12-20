@@ -10,6 +10,10 @@ struct DirectionsTab: View {
     var body: some View {
         NavigationStack {
             List {
+                WatchSection(link: nav.watch)
+                if let p = nav.locationProblem {
+                    LocationSection(problem: p, settings: nav.settingsFix)
+                }
                 if nav.active {
                     DriveSection(nav: nav)
                 } else {
@@ -18,8 +22,6 @@ struct DirectionsTab: View {
                             ForEach(Navigator.Mode.allCases) { Text($0.rawValue).tag($0) }
                         }
                         .pickerStyle(.segmented)
-                    } footer: {
-                        Text("Open Vela Nav on the watch. It shows each turn, and the watch buzzes before it.")
                     }
                     if query.isEmpty {
                         SavedSection(nav: nav)
@@ -35,6 +37,53 @@ struct DirectionsTab: View {
             .onSubmit(of: .search) { Task { await nav.search(query) } }
             .onChange(of: query) { if $1.isEmpty { Task { await nav.search("") } } }
             .overlay { if nav.searching { ProgressView() } }
+            .onAppear { nav.prepareLocation() }
+        }
+    }
+}
+
+/// Whether the watch gets what this screen shows, and what to do when it doesn't.
+private struct WatchSection: View {
+    let link: Navigator.WatchLink
+
+    var body: some View {
+        Section {
+            switch link {
+            case .receiving:
+                Label("Vela Nav is open on the watch", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            case .notConnected:
+                Label("The watch isn't connected. Keep it near the phone with Nothing X running.",
+                      systemImage: "applewatch.slash")
+                    .foregroundStyle(.orange)
+            case .notInstalled:
+                Label("Vela Nav isn't on the watch.", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+                Button("Get Vela Nav") { Permissions.shared.open = "store:\(Navigator.package)" }
+            case .notOpen, .unknown:
+                Label("Open Vela Nav on the watch to get the turns there.", systemImage: "exclamationmark.circle")
+                    .foregroundStyle(.orange)
+            case .busy:
+                Label("Something covers Vela Nav on the watch. The turns go again when it's back.",
+                      systemImage: "pause.circle")
+                    .foregroundStyle(.orange)
+            }
+        } footer: {
+            Text("Vela Nav shows each turn, and the watch buzzes before it.")
+        }
+    }
+}
+
+/// Why there is no position: location off, approximate, or a weak fix.
+private struct LocationSection: View {
+    let problem: String
+    let settings: Bool
+
+    var body: some View {
+        Section {
+            Label(problem, systemImage: "location.slash").foregroundStyle(.orange)
+            if settings, let url = URL(string: UIApplication.openSettingsURLString) {
+                Link("Open Settings", destination: url)
+            }
         }
     }
 }
@@ -62,7 +111,7 @@ private struct DriveSection: View {
                 .accessibilityElement(children: .combine)
                 LabeledContent("Left", value: "\(Self.distance(s.remainingM, imperial: s.flags.contains(.imperial))), "
                     + Duration.seconds(s.remainingS).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
-            } else {
+            } else if nav.locationProblem == nil {
                 HStack {
                     ProgressView()
                     Text("Waiting for your location\u{2026}").foregroundStyle(.secondary)
@@ -77,8 +126,9 @@ private struct DriveSection: View {
         Section {
             Button("End", role: .destructive) { nav.stop() }
         } footer: {
-            Text("Location stays on while the drive runs, also with the phone locked. The watch gets the turns, road names "
-                + "and distances, never where you are or where you go.")
+            Text("Location stays on while the drive runs, also with the phone locked. The watch gets the turns, road names, "
+                + "distances and the route's shape in metres from where you started. It never gets latitude and longitude "
+                + "or the destination's name. Anyone nearby with a Bluetooth receiver could read the same.")
         }
     }
 
@@ -133,18 +183,25 @@ private struct SavedSection: View {
         } header: {
             Text("Shortcuts")
         } footer: {
-            Text("Vela Nav's Home and Work buttons start these. Set them from a search result: swipe it left.")
+            Text("Vela Nav's Home and Work buttons start these. To set one, search for the place and tap \u{2026} next to it.")
         }
     }
 
     @ViewBuilder private func row(_ title: String, _ icon: String, _ p: SavedPlace?) -> some View {
         if let p {
-            Button { Task { await nav.start(to: p.item) } } label: {
-                Label { VStack(alignment: .leading) { Text(title); Text(p.name).font(.caption).foregroundStyle(.secondary) } }
-                    icon: { Image(systemName: icon) }
-            }
-            .swipeActions {
-                Button("Clear", role: .destructive) { if title == "Home" { nav.home = nil } else { nav.work = nil } }
+            HStack {
+                Button { Task { await nav.start(to: p.item) } } label: {
+                    Label { VStack(alignment: .leading) { Text(title); Text(p.name).font(.caption).foregroundStyle(.secondary) } }
+                        icon: { Image(systemName: icon) }
+                }
+                Spacer()
+                Menu {
+                    Button("Clear \(title)", role: .destructive) { if title == "Home" { nav.home = nil } else { nav.work = nil } }
+                } label: {
+                    Image(systemName: "ellipsis.circle").imageScale(.large)
+                }
+                .accessibilityLabel("\(title) options")
+                .buttonStyle(.borderless)
             }
         } else {
             Label("\(title) not set", systemImage: icon).foregroundStyle(.secondary)
@@ -159,15 +216,22 @@ private struct ResultsSection: View {
         if !nav.results.isEmpty {
             Section("Places") {
                 ForEach(Array(nav.results.enumerated()), id: \.offset) { _, item in
-                    Button { Task { await nav.start(to: item) } } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.name ?? "Place").foregroundStyle(.primary)
-                            Text(Navigator.subtitle(item)).font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button { Task { await nav.start(to: item) } } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.name ?? "Place").foregroundStyle(.primary)
+                                Text(Navigator.subtitle(item)).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
-                    }
-                    .swipeActions {
-                        Button("Home") { nav.home = nav.place(item) }.tint(.blue)
-                        Button("Work") { nav.work = nav.place(item) }.tint(.indigo)
+                        Spacer()
+                        Menu {
+                            Button("Set as Home", systemImage: "house") { nav.home = nav.place(item) }
+                            Button("Set as Work", systemImage: "briefcase") { nav.work = nav.place(item) }
+                        } label: {
+                            Image(systemName: "ellipsis.circle").imageScale(.large)
+                        }
+                        .accessibilityLabel("Set as Home or Work")
+                        .buttonStyle(.borderless)
                     }
                 }
             }

@@ -997,7 +997,10 @@ struct AppView: View {
                 Section("Information") {
                     LabeledContent("Category", value: listing.catalog.category.title)
                     LabeledContent("Companion", value: listing.catalog.companion.title)
-                    if let url = listing.catalog.companionURL.flatMap(URL.init(string:)) {
+                    // Vela Nav's companion on Android is Vela; on iPhone this app's Directions tab drives it
+                    if name == Navigator.package {
+                        LabeledContent("On iPhone", value: String(localized: "Directions tab"))
+                    } else if let url = listing.catalog.companionURL.flatMap(URL.init(string:)) {
                         Link(destination: url) { LabeledContent("Get the Companion") { Image(systemName: "arrow.up.right.square") } }
                     }
                     if !listing.author.isEmpty { LabeledContent("Developer", value: listing.author) }

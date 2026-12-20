@@ -50,6 +50,8 @@ public struct DriveState: Equatable, Sendable {
     }
 }
 
+/// Numbers past a field's range go as its largest value (65535 m to the next turn, 655,350 m and 65535 s left);
+/// Vela Nav shows those with a "+".
 public struct VelaEncoder: Sendable {
     public private(set) var seq: UInt8 = 0
     public init() {}
@@ -105,10 +107,47 @@ public struct VelaEncoder: Sendable {
         return out
     }
 
-    /// Which shortcuts the watch may offer (Home, Work: only whether each is set) and how a start went
-    /// (0 idle, 1 starting, 2 could not plan it).
-    public mutating func places(home: Bool, work: Bool, status: UInt8 = 0) -> Data {
-        frame("P", [(home ? 1 : 0) | (work ? 2 : 0), status])
+    /// Which shortcuts the watch may offer (Home, Work: only whether each is set) and how a start went.
+    public mutating func places(home: Bool, work: Bool, status: StartStatus = .idle) -> Data {
+        frame("P", [(home ? 1 : 0) | (work ? 2 : 0), status.rawValue])
+    }
+}
+
+/// How the last drive started from the watch went (`P`'s status byte).
+public enum StartStatus: UInt8, Sendable {
+    case idle = 0, starting, failed
+    /// The phone needs a tap first: FMC Companion was in the background and posted a notification to start it.
+    case onPhone
+}
+
+/// What Navigation still owes the watch. Only the newest of each kind is kept, so a pause (a call on the watch, a
+/// slow link) never leaves a queue of old turns to replay: the sender takes whatever is owed when the link is free.
+public struct VelaOwed: Equatable, Sendable {
+    public enum Batch: Equatable, Sendable {
+        /// everything: the shortcuts, the line, the road and the state
+        case snapshot
+        /// the shortcuts and/or the newest state
+        case update(places: Bool, state: Bool)
+    }
+
+    public private(set) var snapshot = false
+    public private(set) var places = false
+    public private(set) var state = false
+
+    public init() {}
+
+    public mutating func owe(snapshot s: Bool = false, places p: Bool = false, state st: Bool = false) {
+        snapshot = snapshot || s
+        places = places || p
+        state = state || st
+    }
+
+    /// The next batch to build and send, and nothing more is owed after it; nil when nothing is.
+    public mutating func take() -> Batch? {
+        defer { self = VelaOwed() }
+        if snapshot { return .snapshot }
+        if places || state { return .update(places: places, state: state) }
+        return nil
     }
 }
 
@@ -258,16 +297,36 @@ public struct Follower: Sendable {
     private var lastS = 0.0
     private var offCount = 0
     public private(set) var arrived = false
+    /// The route points the watch gets (indices into `route.points`): every one up to `lineMax`, else every nth with
+    /// both ends. `progress` counts in these, not in the full line.
+    public let lineSource: [Int]
+    /// The watch keeps at most 512 route points (vela-nav proto.rs ROUTE_MAX).
+    public static let lineMax = 500
 
-    public init(route: NavRoute) { self.route = route }
+    public init(route: NavRoute) {
+        self.route = route
+        let n = route.points.count
+        if n <= Follower.lineMax {
+            lineSource = Array(0..<n)
+        } else {
+            let step = Double(n - 1) / Double(Follower.lineMax - 1)
+            lineSource = (0..<Follower.lineMax).map { Int((Double($0) * step).rounded()) }
+        }
+    }
+
+    /// The first point of the watch's line still ahead of `s` metres along the route.
+    func progress(at s: Double) -> Int {
+        let full = route.cum.firstIndex { $0 > s } ?? route.points.count - 1
+        return lineSource.firstIndex { $0 >= full } ?? lineSource.count - 1
+    }
 
     /// Where along the route a fix is: the nearest point within 300 m ahead of / 50 m behind the last one (a route
     /// that passes near itself doesn't jump), and how far off the line it is. Off the route, anywhere ahead: a
     /// detour may join it again further on (the app also asks MapKit for a new route then).
-    func locate(_ p: (x: Double, y: Double)) -> (s: Double, off: Double, index: Int) {
+    func locate(_ p: (x: Double, y: Double)) -> (s: Double, off: Double) {
         let pts = route.points, cum = route.cum
         let ahead = offCount >= 3 ? .infinity : lastS + 300
-        var best = (s: lastS, off: Double.infinity, index: 0)
+        var best = (s: lastS, off: Double.infinity)
         for i in 1..<pts.count where cum[i] >= lastS - 50 && cum[i - 1] <= ahead {
             let a = pts[i - 1], b = pts[i]
             let (dx, dy) = (b.x - a.x, b.y - a.y)
@@ -275,7 +334,7 @@ public struct Follower: Sendable {
             let f = len2 > 0 ? min(max(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0), 1) : 0
             let q = (a.x + dx * f, a.y + dy * f)
             let d = hypot(p.x - q.0, p.y - q.1)
-            if d < best.off { best = (cum[i - 1] + f * (cum[i] - cum[i - 1]), d, i) }
+            if d < best.off { best = (cum[i - 1] + f * (cum[i] - cum[i - 1]), d) }
         }
         return best
     }
@@ -296,25 +355,22 @@ public struct Follower: Sendable {
         if arrived {
             flags.insert(.arrived)
             return (DriveState(flags: flags, maneuver: .arrive, distM: 0, remainingM: 0, remainingS: 0, x: Int(p.x),
-                               y: Int(p.y), courseDeg: course, progress: route.points.count - 1), "Destination")
+                               y: Int(p.y), courseDeg: course, progress: lineSource.count - 1), "Destination")
         }
         if offCount >= 3 {
             return (DriveState(flags: flags, maneuver: .offRoute, distM: 0, remainingM: Int(left), remainingS: secs,
-                               x: Int(p.x), y: Int(p.y), courseDeg: course, progress: at.index), "")
+                               x: Int(p.x), y: Int(p.y), courseDeg: course, progress: progress(at: lastS)), "")
         }
         let next = route.turns.firstIndex { $0.at > lastS + 1 } ?? route.turns.count - 1
         let t = route.turns[next]
         let after = next + 1 < route.turns.count ? route.turns[next + 1] : nil
         return (DriveState(flags: flags, maneuver: t.maneuver, distM: Int(t.at - lastS), after: after?.maneuver ?? .none,
                            afterM: after.map { Int($0.at - t.at) } ?? 0, remainingM: Int(left), remainingS: secs,
-                           x: Int(p.x), y: Int(p.y), courseDeg: course, progress: at.index), t.road)
+                           x: Int(p.x), y: Int(p.y), courseDeg: course, progress: progress(at: lastS)), t.road)
     }
 
-    /// The route as the watch's line: at most `max` points (every nth, ends kept).
-    public func line(max n: Int = 500) -> [(x: Int, y: Int)] {
-        let p = route.points
-        guard p.count > n else { return p.map { (Int($0.x), Int($0.y)) } }
-        let step = Double(p.count - 1) / Double(n - 1)
-        return (0..<n).map { i in let q = p[Int((Double(i) * step).rounded())]; return (Int(q.x), Int(q.y)) }
+    /// The route as the watch's line (`lineSource`).
+    public func line() -> [(x: Int, y: Int)] {
+        lineSource.map { (Int(route.points[$0].x), Int(route.points[$0].y)) }
     }
 }

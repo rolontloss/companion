@@ -39,6 +39,11 @@
 	<string>Watch apps you allow show your upcoming events on the watch.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Watch apps you allow get the weather and your town, rounded to about 10 km. Directions follow your route while a drive is on, also with the phone locked, to show each turn on the watch.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>Directions</key>
+		<string>Directions need your precise location to tell you when to turn.</string>
+	</dict>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Watch apps you allow show your reminders on the watch and mark them done.</string>
 	<key>UIBackgroundModes</key>
