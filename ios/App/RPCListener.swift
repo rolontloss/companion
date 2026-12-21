@@ -138,6 +138,7 @@ actor KLock {
                     await deliver(package, j, records, session, now)
                 } catch {
                     DevLog.shared.log("\(package) job \(j.id): \(error)")
+                    Jobs.shared.record(package, String(j.id), String(localized: "Didn't run: \(error.localizedDescription)"))
                 }
             }
         }
@@ -146,18 +147,35 @@ actor KLock {
     /// Writes a job's records to the app's widget card or start blob (PUSH, stub 8, cmf-watch-sdk docs/widget-push.md).
     private func deliver(_ package: String, _ job: RefreshJob, _ records: [Data], _ session: KSession, _ now: Date) async {
         let line = "\(package) job \(job.id)"
-        guard let data = job.pushData(records) else { return DevLog.shared.log("\(line): nothing to push (\(records.count) records)") }
-        guard canPush(stub: stub) else { return DevLog.shared.log("\(line): stub \(stub) takes no PUSH (8+)") }
-        guard let slot = apps.first(where: { $0.value == package })?.key else { return DevLog.shared.log("\(line): not on the watch") }
+        // the one line the app's page shows for this job
+        func outcome(_ text: String) { Jobs.shared.record(package, String(job.id), text, at: now) }
+        guard let data = job.pushData(records) else {
+            outcome(String(localized: "Ran, with nothing to show on the watch."))
+            return DevLog.shared.log("\(line): nothing to push (\(records.count) records)")
+        }
+        guard canPush(stub: stub) else {
+            outcome(String(localized: "Not sent: the watch's firmware is too old for it. Update it under Watch, Firmware."))
+            return DevLog.shared.log("\(line): stub \(stub) takes no PUSH (8+)")
+        }
+        guard let slot = apps.first(where: { $0.value == package })?.key else {
+            outcome(String(localized: "Not sent: the app isn't on the watch."))
+            return DevLog.shared.log("\(line): not on the watch")
+        }
         do {
             switch try await KLock.shared.run({ try await push(session, slot: slot, kind: job.target, data: data) }) {
-            case .ok: DevLog.shared.log("\(line): pushed to slot \(slot)")
+            case .ok:
+                outcome(String(localized: "Sent to the watch."))
+                DevLog.shared.log("\(line): pushed to slot \(slot)")
             case .later(let ms):
                 // due again once the watch takes a write for this slot
                 Jobs.shared.ran(package, job.id, at: now + Double(ms) / 1000 - Double(job.minutes * 60))
-            case .refused(let s): DevLog.shared.log("\(line): push refused (\(s))")
+                outcome(String(localized: "The watch got an update for this app less than a minute ago. It runs again in a minute."))
+            case .refused(let s):
+                outcome(String(localized: "Not sent: \(WireError.refused(s).localizedDescription)"))
+                DevLog.shared.log("\(line): push refused (\(s))")
             }
         } catch {
+            outcome(String(localized: "Not sent: \(error.localizedDescription)"))
             DevLog.shared.log("\(line): push failed: \(error)")
         }
     }
@@ -190,6 +208,7 @@ actor KLock {
         defer { UIApplication.shared.endBackgroundTask(bg) }
         guard let data = await PhoneServices.shared.weatherCardRecord() else {
             card.settle(nil, card: nil, hour: hour, now: .now)
+            Jobs.shared.record(weatherPackage, "card", String(localized: "No forecast from the phone. It tries again in 5 minutes."))
             return DevLog.shared.log("weather card: no forecast")
         }
         // the fetch took a while: an install may have stopped us, the app or its grant may be gone
@@ -200,9 +219,16 @@ actor KLock {
                 return try await push(session, slot: slot, kind: .widget, data: data)
             }
             card.settle(result, card: data, hour: hour, now: .now)
+            let text = switch result {
+            case .ok: String(localized: "Sent to the watch.")
+            case .later: String(localized: "The watch got an update for this app less than a minute ago. It tries again in a minute.")
+            case .refused(let s): String(localized: "Not sent: \(WireError.refused(s).localizedDescription)")
+            }
+            Jobs.shared.record(weatherPackage, "card", text)
             DevLog.shared.log("weather card to slot \(slot): \(result)")
         } catch {
             card.settle(nil, card: data, hour: hour, now: .now)
+            Jobs.shared.record(weatherPackage, "card", String(localized: "Not sent: \(error.localizedDescription)"))
             DevLog.shared.log("weather card: push failed: \(error)")
         }
     }
