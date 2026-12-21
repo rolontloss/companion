@@ -3,8 +3,9 @@ import Foundation
 
 // The owner's own call ringtone on a Watch 3 Pro (1.0.1.77), from a video or a sound file on the phone. The watch app
 // "ringtone" (fmctools/apps, apps/ringtone) carries the sound inside its package: it copies the watch's sounds to its
-// writable storage with this one as the first ring, then points the sound manager at the copy. That pointer lives in
-// RAM, so after a restart the phone writes it again over the watch's debug shell (`switchCommands`).
+// writable storage with this one in place of the call ring in use, reads every copy back, then points the sound
+// manager at the copy and tells the phone (`Report`). That pointer lives in RAM, so after a restart the phone writes
+// it again over the watch's debug shell (`switchCommands`), but only for the package that told it so (`afterConnect`).
 
 public enum Ringtone {
     /// The watch app's package name.
@@ -195,11 +196,105 @@ public enum Ringtone {
         return Data(p)
     }
 
-    /// The watch app's word to the phone, "r1", 1 if the watch rings with it, and its CRC: nil when it is something else.
-    public static func report(_ message: Data) -> (on: Bool, crc: UInt32)? {
-        let b = [UInt8](message)
-        guard b.count == 7, b[0] == UInt8(ascii: "r"), b[1] == UInt8(ascii: "1"), b[2] <= 1 else { return nil }
-        return (b[2] == 1, UInt32(b[3]) | UInt32(b[4]) << 8 | UInt32(b[5]) << 16 | UInt32(b[6]) << 24)
+    /// The image CRC in a package's header (offset 0x30), which the loader lists for each slot: it tells this
+    /// package, with this sound, from any other.
+    public static func packageCRC(_ package: Data) -> UInt32? { parseHeader(package)?.crc }
+
+    /// What the watch app says, every few seconds while it is open and after each change (apps/ringtone sound.rs).
+    public struct Report: Equatable, Sendable {
+        public enum State: UInt8, Sendable {
+            /// Saved; the watch rings with its own ring.
+            case off = 0
+            /// Saved, every copy read back, and the watch rings with the owner's sound.
+            case on = 1
+            case notSaved = 2
+            /// The watch's software isn't 1.0.1.77; the app touched nothing.
+            case unsupported = 3
+            /// The package has no sound (installed from the store page, not from here).
+            case noSound = 4
+            /// The copies are deleted and the watch rings with its own ring.
+            case removed = 5
+        }
+
+        public enum Failure: UInt8, Sendable {
+            case none = 0, readStock = 1, write = 2, check = 3
+        }
+
+        public var state: State
+        public var failure: Failure
+        /// The call ring the sound replaces, 1 to 5; 0 when there is none.
+        public var ring: UInt8
+        /// CRC-32 of the stored sound.
+        public var crc: UInt32
+
+        public init(state: State, failure: Failure = .none, ring: UInt8 = 1, crc: UInt32) {
+            (self.state, self.failure, self.ring, self.crc) = (state, failure, ring, crc)
+        }
+
+        /// "r2", state, failure, ring, CRC (little endian); nil for anything else.
+        public init?(_ message: Data) {
+            let b = [UInt8](message)
+            guard b.count == 9, b[0] == UInt8(ascii: "r"), b[1] == UInt8(ascii: "2"),
+                  let state = State(rawValue: b[2]), let failure = Failure(rawValue: b[3]), b[4] <= 5 else { return nil }
+            self.init(state: state, failure: failure, ring: b[4],
+                      crc: UInt32(b[5]) | UInt32(b[6]) << 8 | UInt32(b[7]) << 16 | UInt32(b[8]) << 24)
+        }
+
+        /// Why it isn't on, for the phone's screen; nil when it is on or simply off.
+        public var problem: String? {
+            switch (state, failure) {
+            case (.unsupported, _):
+                String(localized: "Ringtone works only on watch software 1.0.1.77. The watch kept its own ring.")
+            case (.notSaved, .readStock):
+                String(localized: "The watch couldn't read its own sounds, so it kept its own ring. Restart the watch, then open Ringtone on it again.")
+            case (.notSaved, .write):
+                String(localized: "The watch's storage is full or busy, so it kept its own ring. Restart the watch, then open Ringtone on it again.")
+            case (.notSaved, _):
+                String(localized: "A copy on the watch read back wrong, so it kept its own ring. Open Ringtone on the watch again.")
+            case (.noSound, _):
+                String(localized: "The Ringtone app on the watch has no sound in it. Put one on the watch from here.")
+            default: nil
+            }
+        }
+    }
+
+    /// The app message that switches the open watch app back to the watch's own ring; it answers with a `Report`.
+    public static let switchOffMessage = Data("o0".utf8)
+
+    /// What the watch app last confirmed: its copies are in place for this sound, on 1.0.1.77 (it checks the
+    /// firmware before it writes), in this package on a watch with this stub.
+    public struct Confirmation: Codable, Equatable, Sendable {
+        public var crc: UInt32
+        public var packageCRC: UInt32
+        public var stub: UInt32
+        public var ring: UInt8
+        /// The owner wants it on: false after "Use the Watch's Own Ring".
+        public var on: Bool
+
+        public init(crc: UInt32, packageCRC: UInt32, stub: UInt32, ring: UInt8, on: Bool) {
+            (self.crc, self.packageCRC, self.stub, self.ring, self.on) = (crc, packageCRC, stub, ring, on)
+        }
+    }
+
+    public enum AfterConnect: Equatable, Sendable {
+        case nothing
+        /// The confirmed package is still there on the same stub: its copies are too (they are on the same storage).
+        case switchOn
+        /// The confirmed package is gone while it was on: the watch still points at the copies until a restart.
+        case appRemoved
+        /// Another Ringtone package or another stub: the confirmation no longer holds.
+        case forget
+    }
+
+    /// What to do when the phone reaches the watch (after a restart the watch rings with its own ring).
+    public static func afterConnect(_ state: LoaderState, confirmed: Confirmation?) -> AfterConnect {
+        guard let confirmed else { return .nothing }
+        guard state.stub.model == modelWp3, state.stub.version == confirmed.stub else { return .forget }
+        guard let app = state.apps.values.first(where: { $0.name == package }) else {
+            return confirmed.on ? .appRemoved : .forget
+        }
+        guard app.crc == confirmed.packageCRC else { return .forget }
+        return confirmed.on ? .switchOn : .nothing
     }
 
     // MARK: Switching after a restart
@@ -213,8 +308,8 @@ public enum Ringtone {
 
     /// The watch's debug shell lines that point it at the copied sounds (`own`) or back at its own. The same words,
     /// in the same order, as the watch app writes: the folder text and the record first, the manager's word last.
-    /// Only for a Watch 3 Pro whose Ringtone app has said it saved every sound: on another firmware these
-    /// addresses mean something else.
+    /// The shell answers nothing to them. Only after `afterConnect` says so: on another firmware these addresses mean
+    /// something else.
     public static func switchCommands(own: Bool) -> [String] {
         var words: [(UInt32, UInt32)] = []
         if own {

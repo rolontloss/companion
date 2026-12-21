@@ -35,7 +35,7 @@ actor KLock {
     private var task: Task<Void, Never>?
     private var holds = WatchHolds()
     private var link: BLELink?
-    /// The open K session while the link is up: Navigation sends on it.
+    /// The open K session while the link is up: Navigation and Ringtone send on it.
     private var session: KSession?
     private var telling: Task<Void, Never>?
     /// slot → package name, from INFO
@@ -45,6 +45,8 @@ actor KLock {
     /// The stub's release, from the same read: PUSH needs 8, Weather's card 9.
     private var stub: UInt32 = 1
     private var model = modelWp2
+    /// The Ringtone watch app's slot and header: its CRC tells which sound its reports are about.
+    private var ringtoneHeader: (slot: Int, header: PackageHeader)?
 
     /// Nothing while an install, a face or a firmware update has the watch (`stop`), whoever asks.
     func start() {
@@ -75,8 +77,11 @@ actor KLock {
     func update(_ state: LoaderState?) {
         guard let state else { return }
         apps = state.apps.mapValues(\.name)
+        ringtoneHeader = state.apps.first { $0.value.name == Ringtone.package }.map { ($0.key, $0.value) }
         (stub, model) = (state.stub.version, state.stub.model)
         if task == nil { start() }
+        // an app deleted while it rang with the owner's sound: switch the watch back
+        Task { await RingtoneModel.shared.connected(state, restarted: false) { try await self.shell($0) } }
     }
 
     /// true: stock firmware, nothing to listen to.
@@ -97,12 +102,13 @@ actor KLock {
                 return true
             }
             apps = state.apps.mapValues(\.name)
+            ringtoneHeader = state.apps.first { $0.value.name == Ringtone.package }.map { ($0.key, $0.value) }
             (stub, model) = (state.stub.version, state.stub.model)
             if self.link === link { self.session = session }
             // the watch is back (a restart, a reconnect): the Watch tab and Firmware page read it again
             WatchModel.shared.linkCameBack()
             // a restart put the watch's own ring back
-            await RingtoneModel.shared.connected(state) { try await self.shell($0) }
+            await RingtoneModel.shared.connected(state, restarted: true) { try await self.shell($0) }
             _ = try await KLock.shared.run { try await session.ping() } // registers: the stub sends us EVENTs
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             DevLog.shared.log(state.figos ? "listening (figOS)" : "listening")
@@ -299,7 +305,8 @@ actor KLock {
         apps.isEmpty ? nil : apps.values.contains(package)
     }
 
-    /// App messages to the running watch app `package` (Navigation's turns to Vela Nav).
+    /// App messages to the running watch app `package` (Navigation's turns to Vela Nav, Ringtone's switch-off).
+    @discardableResult
     func sendToApp(_ package: String, _ messages: [Data]) async -> Delivery {
         guard let session else { return .noWatch }
         guard let slot = apps.first(where: { $0.value == package })?.key else { return .notInstalled }
@@ -337,12 +344,17 @@ actor KLock {
             if apps[slot] == Navigator.package { Navigator.shared.receive(message) }
             return
         }
-        // the Ringtone watch app's word on whether the watch rings with the owner's sound
-        if message.starts(with: Data("r1".utf8)) {
-            if apps[slot] == nil, let state = try? await KLock.shared.run({ try await readLoader(session) }) {
+        // the Ringtone watch app's word on its copies and whether the watch rings with the owner's sound; the
+        // package it came from (its header CRC) says which sound that is
+        if message.starts(with: Data("r2".utf8)) {
+            if ringtoneHeader?.slot != slot || apps[slot] != Ringtone.package,
+               let state = try? await KLock.shared.run({ try await readLoader(session) }) {
                 apps = state.apps.mapValues(\.name)
+                ringtoneHeader = state.apps.first { $0.value.name == Ringtone.package }.map { ($0.key, $0.value) }
             }
-            if apps[slot] == Ringtone.package { RingtoneModel.shared.received(message) }
+            if apps[slot] == Ringtone.package, let header = ringtoneHeader, header.slot == slot {
+                RingtoneModel.shared.received(message, app: header.header, stub: stub)
+            }
             return
         }
         guard message.starts(with: rpcPrefix) else { return }

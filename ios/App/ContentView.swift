@@ -140,6 +140,13 @@ struct ContentView: View {
         CommandLine.arguments.contains("-widgets") ? [.widgets] : CommandLine.arguments.contains("-signin") ? [.signIn] : CommandLine.arguments.contains("-firmware") ? [.firmware] : []
     }
 
+    /// Why the Ringtone row is off, nil when it is on: it works on a Watch 3 Pro with the patched firmware.
+    private var ringtoneUnavailable: String? {
+        if watch.device != "watch_3_pro" { return String(localized: "Only on the Watch 3 Pro") }
+        if watch.loader == nil { return String(localized: "Needs the patched firmware") }
+        return nil
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
@@ -182,15 +189,19 @@ struct ContentView: View {
                                 CountBadge(count: FirmwareModel.shared.updates(watch.loader))
                             }
                         }
-                        // a Watch 3 Pro's own call ringtone (RingtoneView)
-                        if watch.device == "watch_3_pro" {
-                            NavigationLink(value: Route.ringtone) {
-                                HStack(spacing: 12) {
-                                    SettingsIcon(symbol: "bell.fill", color: .orange)
+                        // a Watch 3 Pro's own call ringtone (RingtoneView); on another watch the row says why it is off
+                        NavigationLink(value: Route.ringtone) {
+                            HStack(spacing: 12) {
+                                SettingsIcon(symbol: "bell.fill", color: ringtoneUnavailable == nil ? .orange : .gray)
+                                VStack(alignment: .leading, spacing: 1) {
                                     Text("Ringtone")
+                                    if let reason = ringtoneUnavailable {
+                                        Text(reason).font(.footnote).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }
+                        .disabled(ringtoneUnavailable != nil)
                     }
                     // the app's own page in Settings has the per-app Language picker
                     Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
