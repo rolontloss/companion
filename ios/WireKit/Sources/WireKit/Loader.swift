@@ -29,9 +29,14 @@ public struct LoaderState: Equatable, Sendable {
     public var apps: [Int: PackageHeader]
     /// How many app slots this stub has.
     public var slots: Int { appSlots(stub: stub.version) }
+    /// figOS runs on the watch (INFO 0xFC): no loader, no native apps; its apps are in `figosApps`.
+    public var figos: Bool
+    /// figOS's `app list`; nil until read (or when it couldn't be).
+    public var figosApps: [FigosApp]?
 
-    public init(stub: Stub, loader: PackageHeader?, apps: [Int: PackageHeader]) {
-        (self.stub, self.loader, self.apps) = (stub, loader, apps)
+    public init(stub: Stub, loader: PackageHeader?, apps: [Int: PackageHeader], figos: Bool = false,
+                figosApps: [FigosApp]? = nil) {
+        (self.stub, self.loader, self.apps, self.figos, self.figosApps) = (stub, loader, apps, figos, figosApps)
     }
 }
 
@@ -59,6 +64,8 @@ public func readLoader(_ s: Requester, probe: Duration = .milliseconds(2500)) as
         let r = try await s.call(Cmd.info, Data([UInt8(slot)]), timeout: .seconds(4))
         return r.first == Status.ok.rawValue ? parseHeader(Data(r.dropFirst())) : nil
     }
+    // figOS keeps no loader or native apps: its list comes from its console (figosList), not INFO
+    if try await isFigos(s) { return LoaderState(stub: stub, loader: nil, apps: [:], figos: true) }
     var apps: [Int: PackageHeader] = [:]
     for slot in 0..<appSlots(stub: stub.version) { apps[slot] = try await read(slot) }
     return LoaderState(stub: stub, loader: try await read(loaderSlot), apps: apps)

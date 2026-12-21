@@ -295,7 +295,8 @@ struct WatchStatus: View {
         return switch watch.phase {
         case .idle: String(localized: "Tap Connect to read it")
         case .checking: String(localized: "This takes a few seconds")
-        case .checked(let state): state == nil ? String(localized: "Ready for watch faces") : String(localized: "App Loader found")
+        case .checked(let state): state == nil ? String(localized: "Ready for watch faces")
+            : state?.figos == true ? String(localized: "figOS found") : String(localized: "App Loader found")
         case .failed(let message): message
         }
     }

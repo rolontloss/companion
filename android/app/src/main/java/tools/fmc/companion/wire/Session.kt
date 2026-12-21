@@ -142,6 +142,10 @@ class KSession private constructor(private val link: Link, val key: ByteArray, v
         }
     }
 
+    /** `AT REBOOT` on the shell: the watch restarts (an emoji pack applies then). Nothing waits for the reply, which
+     *  may die with the link. */
+    suspend fun reboot() = link.write(Uuid.SHELL_WRITE, "AT REBOOT\r\n".toByteArray())
+
     /** (running slot, flags): bit 0 ABI 1.1 app, bit 1 paused. */
     suspend fun ping(): Pair<Int, Int> {
         val r = request(Cmd.PING, bytes(0))

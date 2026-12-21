@@ -1,5 +1,7 @@
 package tools.fmc.companion.wire
 
+import kotlinx.coroutines.ensureActive
+
 // Installing an app package from the phone over K (src/wp2apps/install.py): INFO, BEGIN, DATA…, END.
 // Port of ios/WireKit Install.swift.
 
@@ -31,6 +33,12 @@ sealed class InstallError(message: String) : Exception(message) {
     data class Refused(val status: Int) : InstallError("refused (%02X)".format(status))
     /** A loader built for the other watch model (header byte 0x38). */
     data object WrongModel : InstallError("this App Loader is for another watch model")
+    /** A figOS app (kind 3) for a watch without figOS. */
+    data object NeedsFigos : InstallError("this app needs the figOS firmware")
+    /** A native app or loader for a watch that runs figOS: it takes figOS apps only. */
+    data object FigosOnly : InstallError("this watch runs figOS, which takes figOS apps only")
+    /** A figOS app over [FIGOS_IMAGE_MAX]. */
+    data object TooBig : InstallError("the app is over 128 KB")
 }
 
 /** The first stub that takes a package's widget icon trailer ("WP2W", cmf-watch-sdk docs/app-icons.md). */
@@ -79,16 +87,22 @@ suspend fun installed(s: Requester, slots: Int): Map<Int, PackageHeader> {
 }
 
 /**
- * Installs an app package into the slot of the same name, else the first free one, and a loader package (kind 1)
- * into slot L; returns the slot. `Busy` while that app (or the loader's menu) runs on the watch.
- * An app's widget icon trailer goes to stub 10 as it is (the stub checks it and drops a broken one); an older stub
- * gets the package without it.
+ * Installs an app package into the slot of the same name, else the first free one, a loader package (kind 1)
+ * into slot L, and a figOS app (kind 3) into slot 0xFB; returns the slot. `Busy` while that app (or the loader's menu)
+ * runs on the watch. An app's widget icon trailer goes to stub 10 as it is (the stub checks it and drops a broken one);
+ * an older stub gets the package without it. A figOS app's END only says the stub kept it: figOS's own outcome comes
+ * on the console ([figosInstalled]).
  */
 suspend fun install(s: Requester, pkg: ByteArray, progress: (Double) -> Unit): Int {
-    val header = parseHeader(pkg)?.takeIf { it.kind == 0 || it.kind == 1 } ?: throw InstallError.NotAPackage
+    val header = parseHeader(pkg)?.takeIf { it.kind == 0 || it.kind == 1 || it.kind == KIND_WASM } ?: throw InstallError.NotAPackage
     var file = pkg
     val info = stubInfo(s)
-    val slot = if (header.kind == 1) {
+    val figos = isFigos(s)
+    if (figos != (header.kind == KIND_WASM)) throw if (figos) InstallError.FigosOnly else InstallError.NeedsFigos
+    val slot = if (figos) {
+        if (pkg.le32(36) > FIGOS_IMAGE_MAX) throw InstallError.TooBig
+        FIGOS_SLOT
+    } else if (header.kind == 1) {
         if (pkg.u8(LOADER_MODEL_OFFSET) != loaderModel(info.model)) throw InstallError.WrongModel
         LOADER_SLOT
     } else {
@@ -100,15 +114,22 @@ suspend fun install(s: Requester, pkg: ByteArray, progress: (Double) -> Unit): I
             ?: (0 until slots).firstOrNull { it !in used }
             ?: throw InstallError.NoFreeSlot(slots)
     }
+    upload(s, slot, file, info.model, progress)
+    return slot
+}
+
+/** BEGIN, DATA… and END of [file] into [slot] (install.upload). A cancelled coroutine stops between requests: the stub
+ *  keeps the half-written file aside and drops it at the next BEGIN. */
+internal suspend fun upload(s: Requester, slot: Int, file: ByteArray, model: Int, progress: (Double) -> Unit) {
     check(s.call(Cmd.BEGIN, buf { u8(slot); le32(file.size.toLong()); le32(crc32(file)) }))
     for (off in file.indices step DATA_MAX) {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val end = minOf(off + DATA_MAX, file.size)
-        val r = check(s.call(if (info.model == MODEL_WP3) Cmd.DATA_WP3 else Cmd.DATA, buf { le32(off.toLong()); add(file.copyOfRange(off, end)) }))
+        val r = check(s.call(if (model == MODEL_WP3) Cmd.DATA_WP3 else Cmd.DATA, buf { le32(off.toLong()); add(file.copyOfRange(off, end)) }))
         if (r.size != 4 || r.le32(0) != end.toLong()) throw InstallError.Refused(0xFE)
         progress(end.toDouble() / file.size)
     }
     check(s.call(Cmd.END, bytes(0)))
-    return slot
 }
 
 /** Removes the app in [slot] with its data (stub DELETE). [InstallError.Busy] while that app runs on the watch. */

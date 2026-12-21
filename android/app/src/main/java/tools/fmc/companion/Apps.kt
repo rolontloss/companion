@@ -97,6 +97,10 @@ import tools.fmc.companion.wire.AppCompanion
 import tools.fmc.companion.wire.resolveCatalog
 import tools.fmc.companion.wire.packageDevices
 import tools.fmc.companion.wire.parseHeader
+import tools.fmc.companion.wire.FIGOS_SLOT
+import tools.fmc.companion.wire.FigosError
+import tools.fmc.companion.wire.KIND_WASM
+import tools.fmc.companion.wire.figosRemove
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -108,10 +112,14 @@ import androidx.compose.material3.Badge as CountPill
 // The apps on the watch and what each may use on the phone (docs/miniapp-rpc.md, "Permissions"): a list of apps,
 // and per app "Allow <app> to access" with a switch per permission.
 
-/** An app on the watch, or one that has answers on the phone but is not on the watch now. */
-class WatchApp(val name: String, val header: PackageHeader? = null, val slot: Int? = null) {
-    /** The store's name for it, else the package name. */
-    val title get() = StoreApps.listing(name)?.name ?: name
+/**
+ * An app on the watch, or one that has answers on the phone but is not on the watch now. A figOS app has no slot of its
+ * own: its [slot] is [FIGOS_SLOT], its [label] the name figOS lists.
+ */
+class WatchApp(val name: String, val header: PackageHeader? = null, val slot: Int? = null, val label: String? = null) {
+    /** The store's name for it, else figOS's, else the package name. */
+    val title get() = StoreApps.listing(name)?.name ?: label ?: name
+    val figos get() = slot == FIGOS_SLOT
     val detail get() = when {
         header == null || slot == null -> str(R.string.not_on_watch)
         // the slot is on the app's page: in a row it is noise
@@ -123,26 +131,35 @@ class WatchApp(val name: String, val header: PackageHeader? = null, val slot: In
 
     companion object {
         fun all(loader: LoaderState?, grants: Grants): List<WatchApp> {
-            val installed = (loader?.apps ?: emptyMap()).toSortedMap().map { (slot, h) -> WatchApp(h.name, h, slot) }
+            val installed = if (loader?.figos == true) loader.figosApps.orEmpty().map {
+                WatchApp(it.id, PackageHeader(KIND_WASM, it.id, it.version), FIGOS_SLOT, it.name)
+            } else (loader?.apps ?: emptyMap()).toSortedMap().map { (slot, h) -> WatchApp(h.name, h, slot) }
             val names = installed.map { it.name }.toSet()
             return installed + grants.packages().filter { it !in names }.map { WatchApp(it) }
         }
 
         /** Every app in the FMC store, the ones on the watch with their version and slot, then the installed and asked ones the store doesn't list. */
-        fun store(loader: LoaderState?, grants: Grants): List<WatchApp> = StoreApps.all.filter { l ->
-            // the store's apps for another watch only are left out, unless one is on this watch
-            l.device.isEmpty() || l.device == lastWatchDevice ||
-                loader?.apps?.values?.any { StoreApps.listing(it.name)?.slug == l.slug } == true
-        }.map { l ->
-            loader?.apps?.entries?.firstOrNull { StoreApps.listing(it.value.name)?.slug == l.slug }
-                ?.let { WatchApp(it.value.name, it.value, it.key) } ?: WatchApp(l.slug)
-        } + all(loader, grants).filter { StoreApps.listing(it.name) == null }
+        fun store(loader: LoaderState?, grants: Grants): List<WatchApp> {
+            val on = all(loader, grants).filter { it.slot != null }
+            return StoreApps.all.filter { l ->
+                // a figOS watch takes figOS apps only, and only it takes them; the store's apps for another watch only
+                // are left out, unless one is on this watch
+                if (loader?.figos == true) l.figos
+                else !l.figos && (l.device.isEmpty() || l.device == lastWatchDevice ||
+                    on.any { StoreApps.listing(it.name)?.slug == l.slug })
+            }.map { l ->
+                on.firstOrNull { StoreApps.listing(it.name)?.slug == l.slug } ?: WatchApp(l.slug)
+            } + all(loader, grants).filter { StoreApps.listing(it.name) == null }
+        }
     }
 }
 
 /** The FMC store's listing of watch apps (fmc.tools `apps`), matched to a package by slug or name. Loaded once per launch. */
 /** The header's u32 version as the store's MAJOR.MINOR.PATCH (apps/scripts/store build_number), else the number. */
 fun versionText(v: Long) = if (v >= 1024) "${v shr 20}.${v shr 10 and 1023}.${v and 1023}" else "$v"
+
+/** The store `device` of a figOS app. */
+const val FIGOS_DEVICE = "figos"
 
 object StoreApps {
     class Listing(val id: String, val slug: String, val name: String, val icon: String?, val pkg: String?,
@@ -154,6 +171,8 @@ object StoreApps {
                   /** Its category and companion kind, as the Apps shelf on fmc.tools has them. */
                   val catalog: AppCatalogEntry = AppCatalogEntry(AppCategory.PRODUCTIVITY_UTILITIES, AppCompanion.STANDALONE)) {
         val page get() = "$FMC/apps/$id"
+        /** A figOS app (a kind-3 package; the store's publish hook sets the device): for a figOS watch only. */
+        val figos get() = device == FIGOS_DEVICE
         /** The download hook: counts the install as a download and redirects to the package. */
         val download get() = "$FMC/api/apps/$id/download"
     }
@@ -306,7 +325,7 @@ object AppOrder {
 
     /** The order goes inside the loader: the store's loader with the table patched, installed to slot 0xFF. */
     suspend fun send(context: Context, model: AppModel) {
-        if (!unsent || sending || model.loader?.loader == null || FirmwareModel.ownLoader) return
+        if (!unsent || sending || model.loader?.loader == null || model.loader?.figos == true || FirmwareModel.ownLoader) return
         sending = true
         try {
             if (FirmwareModel.check?.loaderPackage == null) FirmwareModel.refresh(model.account.token)
@@ -378,7 +397,7 @@ fun AppsScreen(model: AppModel, firmware: () -> Unit = {}, open: (String) -> Uni
             else if (!showAll && !editing && model.loader != null) IconButton({ pick.launch(arrayOf("*/*")) }) {
                 Icon(Icons.Default.Add, stringResource(R.string.install_from_file))
             }
-            if (!showAll && all.size > 1) TextButton({
+            if (!showAll && all.size > 1 && model.loader?.figos != true) TextButton({
                 if (editing) scope.launch { AppOrder.send(context, model) }
                 editing = !editing
             }) { Text(if (editing) stringResource(R.string.done) else stringResource(R.string.edit)) }
@@ -507,12 +526,16 @@ private fun AppsHero(model: AppModel, loader: LoaderState?, apps: List<WatchApp>
         else -> pluralStringResource(R.plurals.apps_on_watch, apps.size, apps.size)
     }
     val free = loader?.let { it.slots - it.apps.size }
+    // figOS: no slots, and its list comes from figOS itself
+    val figos = loader?.figos == true
     val subtitle = when {
         checking -> null
         stock -> stringResource(R.string.fw_hero_stock_detail)
         model.phase is Phase.Failed && loader == null -> (model.phase as Phase.Failed).message
         loader == null -> stringResource(R.string.apps_connect_detail)
+        figos && loader.figosApps == null -> stringResource(R.string.figos_list_failed)
         apps.isEmpty() -> stringResource(R.string.apps_find_in_store)
+        figos -> stringResource(R.string.figos_running)
         free == 0 -> stringResource(R.string.apps_slots_full, loader.slots)
         else -> stringResource(R.string.apps_slots_free, free!!, loader.slots)
     }
@@ -540,7 +563,7 @@ private fun AppsHero(model: AppModel, loader: LoaderState?, apps: List<WatchApp>
         Spacer(Modifier.height(48.dp))
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         subtitle?.let { Text(it, Modifier.padding(top = 4.dp), color = Fmc.secondary, textAlign = TextAlign.Center) }
-        loader?.let { l ->
+        loader?.takeIf { !figos }?.let { l ->
             // one tick a slot: taken in the accent, free ones faint
             Row(Modifier.widthIn(max = 260.dp).fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 repeat(l.slots) { i ->
@@ -552,7 +575,8 @@ private fun AppsHero(model: AppModel, loader: LoaderState?, apps: List<WatchApp>
         Box(Modifier.padding(top = 16.dp)) {
             when {
                 stock -> PrimaryButton(stringResource(R.string.open_firmware), onClick = firmware)
-                loader == null && !checking -> PrimaryButton(stringResource(R.string.connect), onClick = connect)
+                (loader == null || figos && loader.figosApps == null) && !checking ->
+                    PrimaryButton(stringResource(R.string.connect), onClick = connect)
                 updates.size > 1 -> PrimaryButton(stringResource(R.string.update_all, updates.size),
                     enabled = AppUpdates.queued.isEmpty() && AppUpdates.progress.isEmpty()) {
                     scope.launch { AppUpdates.updateAll(context, model, updates.map { it.name }) }
@@ -581,6 +605,8 @@ fun rememberAskOs(): (String) -> Unit {
 
 @Composable
 fun AppScreen(model: AppModel, value: String, open: (String) -> Unit, back: () -> Unit) {
+    // "emoji:<slug>": an emoji pack's page; it opens the Firmware page as "firmware"
+    if (value.startsWith("emoji:")) return EmojiPackScreen(model, value.removePrefix("emoji:"), { open("firmware") }, back)
     // "headers:<name>|<host>": the headers the app's requests to that host carry
     if (value.startsWith("headers:")) {
         val (pkg, host) = value.removePrefix("headers:").split("|", limit = 2)
@@ -650,8 +676,10 @@ fun AppScreen(model: AppModel, value: String, open: (String) -> Unit, back: () -
                             add(stringResource(R.string.companion) to companionTitle(listing.catalog.companion))
                             if (listing.author.isNotEmpty()) add(stringResource(R.string.app_developer) to listing.author)
                             if (listing.version.isNotEmpty()) add(stringResource(R.string.version) to listing.version)
-                            app.header?.let { h -> add(stringResource(R.string.on_the_watch) to stringResource(R.string.slot_value, versionText(h.version), app.slot ?: 0)) }
-                            if (listing.abi.isNotEmpty()) add(stringResource(R.string.loader_abi) to listing.abi)
+                            app.header?.let { h -> add(stringResource(R.string.on_the_watch) to
+                                if (app.figos) versionText(h.version) else stringResource(R.string.slot_value, versionText(h.version), app.slot ?: 0)) }
+                            if (listing.figos) add(stringResource(R.string.requirements) to stringResource(R.string.needs_figos))
+                            else if (listing.abi.isNotEmpty()) add(stringResource(R.string.loader_abi) to listing.abi)
                         }
                         rows.forEachIndexed { i, (k, v) ->
                             if (i > 0) HorizontalDivider()
@@ -773,7 +801,7 @@ fun AppScreen(model: AppModel, value: String, open: (String) -> Unit, back: () -
                     Section(stringResource(R.string.information)) {
                         val rows = listOfNotNull(stringResource(R.string.version) to versionText(app.header?.version ?: 0),
                             listing?.author?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.app_developer) to it },
-                            stringResource(R.string.slot) to "$slot")
+                            (stringResource(R.string.slot) to "$slot").takeIf { !app.figos })
                         rows.forEachIndexed { i, (k, v) ->
                             if (i > 0) HorizontalDivider()
                             Row { Text(k, Modifier.weight(1f)); Text(v, color = Fmc.secondary) }
@@ -873,15 +901,24 @@ object AppUpdates {
         try {
             // Get before the watch was read (from the Store, say): connect first, as Connect on the Watch tab does
             if (model.loader == null) model.check().join()
+            val wasm = slug?.let { StoreApps.listing(it)?.figos } == true
             if (model.loader == null) {
-                error = if (model.phase is Phase.Checked) Failure(failed, str(R.string.apps_need_patched_install))
+                error = if (model.phase is Phase.Checked) Failure(failed, str(if (wasm) R.string.needs_figos_install else R.string.apps_need_patched_install))
                     else Failure(failed, str(R.string.connect_failed_install), retry)
                 return
             }
+            val figos = model.loader?.figos == true
+            if (slug != null && wasm != figos) { error = Failure(failed, str(if (figos) R.string.figos_only else R.string.needs_figos_install)); return }
             val pkg = fetch()
+            val header = parseHeader(pkg)
+            // said in words before the watch refuses it: figOS takes figOS apps only, and only figOS takes them
+            if (figos != (header?.kind == KIND_WASM)) {
+                error = Failure(failed, str(if (figos) R.string.figos_only else R.string.needs_figos_install)); return
+            }
             // as wp2apps install and the loader: an app for another watch only doesn't go on this one
-            if (lastWatchDevice !in packageDevices(pkg)) { error = Failure(failed, str(R.string.app_other_watch, title)); return }
-            kInstall(context, model, pkg) { progress[name] = it }
+            if (!figos && lastWatchDevice !in packageDevices(pkg)) { error = Failure(failed, str(R.string.app_other_watch, title)); return }
+            if (figos) figosInstall(context, model, pkg, header!!.name) { progress[name] = it }
+            else kInstall(context, model, pkg) { progress[name] = it }
             DevLog.log(context, "$name installed")
             slug?.let { Analytics.track("app_installed", mapOf("app" to it)) }
             model.check()
@@ -889,6 +926,10 @@ object AppUpdates {
             throw e
         } catch (_: tools.fmc.companion.wire.InstallError.Busy) {
             error = Failure(failed, str(R.string.app_busy, title), retry)
+        } catch (_: tools.fmc.companion.wire.InstallError.TooBig) {
+            error = Failure(failed, str(R.string.figos_too_big))
+        } catch (e: FigosError) {
+            error = Failure(failed, str(R.string.figos_refused, e.message.toString()), retry)
         } catch (e: tools.fmc.companion.wire.InstallError.NoFreeSlot) {
             error = Failure(failed, appContext.resources.getQuantityString(R.plurals.no_free_slot, e.slots, e.slots) + " " +
                 str(R.string.delete_to_make_room))
@@ -904,7 +945,8 @@ object AppUpdates {
         val title = StoreApps.listing(name)?.name ?: name
         progress[name] = 0.0
         try {
-            kRun(context, model) { tools.fmc.companion.wire.remove(it, slot) }
+            if (slot == FIGOS_SLOT) kRun(context, model) { it.ping(); figosRemove(it, name) }
+            else kRun(context, model) { tools.fmc.companion.wire.remove(it, slot) }
             DevLog.log(context, "$name removed from slot $slot")
             Analytics.track("app_removed", mapOf("app" to name))
             // as phones do on uninstall: a reinstall asks again
@@ -913,6 +955,8 @@ object AppUpdates {
             model.check()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (e: FigosError) {
+            error = Failure(str(R.string.couldnt_delete_app, title), str(R.string.figos_refused, e.message.toString()))
         } catch (_: tools.fmc.companion.wire.InstallError.Busy) {
             // the stub answers BUSY to removing a page's app even behind the face (cmf-watch-sdk docs/app-guide.md)
             error = Failure(str(R.string.couldnt_delete_app, title), str(R.string.app_running, title))
@@ -987,8 +1031,8 @@ private fun ColumnScope.InfoStrip(app: WatchApp, listing: StoreApps.Listing) {
             add { cell(stringResource(R.string.info_downloads), compact(listing.downloads)) }
             if (listing.version.isNotEmpty()) add { cell(stringResource(R.string.info_version), listing.version) }
             if (listing.author.isNotEmpty()) add { cell(stringResource(R.string.info_developer), "👤", listing.author) }
-            app.slot?.let { add { cell(stringResource(R.string.info_slot), "$it", stringResource(R.string.info_on_watch)) } }
-            if (listing.abi.isNotEmpty()) add { cell("ABI", listing.abi) }
+            app.slot?.takeIf { !app.figos }?.let { add { cell(stringResource(R.string.info_slot), "$it", stringResource(R.string.info_on_watch)) } }
+            if (listing.abi.isNotEmpty() && !listing.figos) add { cell("ABI", listing.abi) }
         }
         cells.forEachIndexed { i, c ->
             if (i > 0) androidx.compose.material3.VerticalDivider(Modifier.padding(top = 10.dp).height(36.dp))

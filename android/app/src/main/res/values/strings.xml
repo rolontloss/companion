@@ -392,6 +392,15 @@
     <string name="couldnt_delete_app">Couldn’t delete %1$s</string>
     <string name="not_a_watch_app">Not a watch app</string>
     <string name="apps_need_patched_install">Apps need the patched firmware on the watch. Install it on the Firmware page first.</string>
+    <!-- figOS -->
+    <string name="requirements">Requirements</string>
+    <string name="needs_figos">Needs the figOS firmware</string>
+    <string name="needs_figos_install">This app needs the figOS firmware on the watch.</string>
+    <string name="figos_only">This watch runs figOS, which takes figOS apps only.</string>
+    <string name="figos_too_big">The app is over 128 KB, more than figOS takes.</string>
+    <string name="figos_refused">figOS said: %1$s</string>
+    <string name="figos_running">Running figOS</string>
+    <string name="figos_list_failed">figOS didn\'t list its apps. Connect again to try once more.</string>
     <string name="connect_failed_install">Couldn’t connect to the watch. Keep it next to the phone, then try again.</string>
     <string name="delete_to_make_room">Delete an app you don’t use, then try again.</string>
     <plurals name="apps_on_watch">
@@ -435,4 +444,26 @@
         <item quantity="one">%1$d app</item>
         <item quantity="other">%1$d apps</item>
     </plurals>
+    <string name="emoji">Emoji</string>
+    <string name="size">Size</string>
+    <string name="licence">Licence</string>
+    <string name="later">Later</string>
+    <string name="restore">Restore</string>
+    <string name="restart_now">Restart now</string>
+    <string name="restart_watch_q">Restart the watch?</string>
+    <string name="emoji_wrong_model">Emoji packs work on the CMF Watch Pro 2 only.</string>
+    <string name="emoji_stub_too_old">This pack needs patched firmware with stub %1$d or newer; the watch has stub %2$d. Install the firmware update on the Firmware page first.</string>
+    <string name="emoji_needs_patched">Emoji packs need the patched firmware on the watch. Install it on the Firmware page first.</string>
+    <string name="emoji_installed_restart">%1$s is on the watch. It shows after the watch restarts.</string>
+    <string name="emoji_removed_restart">The stock emoji come back after the watch restarts.</string>
+    <string name="couldnt_restore_emoji">Couldn’t restore the stock emoji</string>
+    <string name="couldnt_restart_watch">Couldn’t restart the watch</string>
+    <string name="no_such_emoji_pack">No such emoji pack</string>
+    <string name="restore_stock_emoji_q">Restore the stock emoji?</string>
+    <string name="restore_stock_emoji_text">The installed pack is deleted from the watch; its 52 stock emoji come back after it restarts.</string>
+    <string name="restore_stock_emoji">Restore stock emoji</string>
+    <string name="restoring_stock_emoji">Restoring the stock emoji…</string>
+    <string name="restore_stock_emoji_footer">Deletes the installed pack from the watch: the stock emoji show again after it restarts.</string>
+    <string name="emoji_footer">Replaces the emoji in the watch’s notifications. Sending takes a few minutes; keep the watch near the phone. The emoji show after the watch restarts.</string>
+    <string name="emoji_requirements">Watch Pro 2, stub %1$d or newer</string>
 </resources>

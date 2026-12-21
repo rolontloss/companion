@@ -116,7 +116,8 @@ import WireKit
 
     /// The store's loader differs from the one on the watch (or the watch has none).
     func loaderUpdate(_ state: LoaderState?) -> Bool {
-        if ownLoader { return false }
+        // figOS takes no App Loader (and no native apps): its apps are WebAssembly, installed through figOS
+        if ownLoader || state?.figos == true { return false }
         // the store's loader with the phone's app order in it: that is what Update installs
         guard let state, let pkg = check?.loaderPackage, let want = parseHeader(AppOrder.shared.patched(pkg)) else { return false }
         return state.loader?.crc != want.crc
@@ -304,16 +305,47 @@ import WireKit
         try await k { try await WireKit.remove($0, slot: slot) }
     }
 
+    /// An emoji pack into slot 0xFD; it shows after the watch restarts.
+    static func installEmoji(_ pack: Data, need: UInt32, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await k { try await WireKit.installEmoji($0, pack: pack, need: need, progress: progress) }
+    }
+
+    /// Deletes the emoji pack: the stock emoji after the next restart.
+    static func removeEmoji() async throws {
+        try await k { try await WireKit.removeEmoji($0) }
+    }
+
+    /// `AT REBOOT`: the watch restarts (an emoji pack applies then).
+    static func reboot() async throws {
+        try await k { try await $0.reboot() }
+    }
+
+    /// A figOS app (kind 3) into 0xFB, then figOS's word on it: its id, or FigosError.notInstalled.
+    static func installFigos(_ pkg: Data, progress: @escaping @Sendable (Double) -> Void) async throws -> String {
+        try await k { s in
+            try await s.listen()
+            return try await figosInstall(s, package: pkg, progress: progress)
+        }
+    }
+
+    /// Removes a figOS app and its data (figOS's `app remove`).
+    static func removeFigos(id: String) async throws {
+        try await k { s in
+            try await s.listen()
+            try await figosRemove(s, id: id)
+        }
+    }
+
     /// One K session of its own; the services' listener holds K, so it is off meanwhile.
-    private static func k(_ body: @escaping @Sendable (any Requester) async throws -> Void) async throws {
+    private static func k<T: Sendable>(_ body: @escaping @Sendable (KSession) async throws -> T) async throws -> T {
         RPCListener.shared.stop()
         defer { RPCListener.shared.resume() }
         let link = BLELink()
         defer { link.disconnect() }
         try await link.connect()
-        try await KLock.shared.run {
+        return try await KLock.shared.run {
             let (session, _) = try await WatchModel.open(link)
-            try await body(session)
+            return try await body(session)
         }
     }
 
@@ -680,14 +712,17 @@ struct FirmwareView: View {
         Section {
             LabeledContent("Firmware") {
                 if watch.installing { Text("Installing…") }
-                else if let state { Text("Patched · stub \(state.stub.version)") }
+                else if let state { Text(state.figos ? "figOS · stub \(state.stub.version)" : "Patched · stub \(state.stub.version)") }
                 else if connected { Text("Stock") }
                 else { Text("—") }
             }
-            LabeledContent("App Loader") {
-                if let l = state?.loader { Text(String(format: "%08x", l.crc)).monospaced() }
-                else if state != nil { Text("Not installed") }
-                else { Text("—") }
+            // figOS has no App Loader: its apps install through figOS
+            if state?.figos != true {
+                LabeledContent("App Loader") {
+                    if let l = state?.loader { Text(String(format: "%08x", l.crc)).monospaced() }
+                    else if state != nil { Text("Not installed") }
+                    else { Text("—") }
+                }
             }
             // with nothing on offer, what the installed firmware brought
             if model.update == nil, model.updates(state) == 0, state != nil, let fw = model.firmware, !model.firmwareNotes(fw, state).isEmpty {

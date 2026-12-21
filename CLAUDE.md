@@ -39,6 +39,8 @@ then make both ports pass. Some vectors are generated, not hand-written:
   frontend's own code via `tools/*.ts` (bun,
   `FMC_FRONTEND` defaults to `~/Developer/pet/fcm-group/fmc_frontend`); the header of each script has the command.
 - `rpc-vectors.json`: the miniapp RPC; new methods go into `docs/miniapp-rpc.md` first.
+- `emoji-vectors.json`: from the SDK's `wp2apps emoji install/remove` via `tools/emoji-vectors.py` (python, `CMF_SDK`
+  defaults to `~/Developer/pet/cmf-watch-sdk`; run it with the SDK's venv).
 
 **Connection model.** The app does not pair. It rides the BLE link Nothing X already holds and opens a session with
 the channel key K (cmf-watch-sdk `docs/abi-1.4.md`). Several sessions share that link (RPC listener, watch check),

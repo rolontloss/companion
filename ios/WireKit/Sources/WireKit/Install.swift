@@ -55,6 +55,10 @@ public enum InstallError: Error, Equatable {
     case refused(UInt8)
     /// A loader built for the other watch model (header byte 0x38).
     case wrongModel
+    /// A figOS app (kind 3) for a watch that doesn't run figOS.
+    case needsFigos
+    /// A native app or loader (kind 0, 1) for a watch that runs figOS: it takes figOS apps only.
+    case figosOnly
 }
 
 /// The first stub that takes a package's widget icon trailer ("WP2W", cmf-watch-sdk docs/app-icons.md).
@@ -105,16 +109,22 @@ public func installed(_ s: Requester, slots: Int) async throws -> [Int: PackageH
     return out
 }
 
-/// Installs an app package into the slot of the same name, else the first free one, and a loader package
-/// (kind 1) into slot L; returns the slot. `busy` while that app (or the loader's menu) runs on the watch.
+/// Installs an app package into the slot of the same name, else the first free one, a loader package
+/// (kind 1) into slot L, and a figOS app (kind 3) into 0xFB (`figosInstall` waits for figOS's outcome); returns the slot. `busy` while that app (or the loader's menu) runs on the watch.
 /// An app's widget icon trailer goes to stub 10 as it is (the stub checks it and drops a broken one); an older stub
 /// gets the package without it.
 public func install(_ s: Requester, package: Data, progress: @Sendable (Double) -> Void) async throws -> Int {
-    guard let pkg = parseHeader(package), pkg.kind == 0 || pkg.kind == 1 else { throw InstallError.notAPackage }
+    guard let pkg = parseHeader(package), [0, 1, kindWasm].contains(pkg.kind) else { throw InstallError.notAPackage }
     let slot: Int
     var file = package
+    // figOS takes its own apps only, and only figOS takes them (said here, not left to the stub's INVALID)
+    guard try await isFigos(s) == (pkg.kind == kindWasm) else {
+        throw pkg.kind == kindWasm ? InstallError.needsFigos : InstallError.figosOnly
+    }
     let info = try await stubInfo(s)
-    if pkg.kind == 1 {
+    if pkg.kind == kindWasm {
+        slot = figosInstallSlot
+    } else if pkg.kind == 1 {
         guard package[package.startIndex + loaderModelOffset] == loaderModel(info.model) else { throw InstallError.wrongModel }
         slot = loaderSlot
     } else {
@@ -126,21 +136,28 @@ public func install(_ s: Requester, package: Data, progress: @Sendable (Double) 
             ?? (0..<slots).first(where: { used[$0] == nil }) else { throw InstallError.noFreeSlot(slots: slots) }
         slot = free
     }
+    try await upload(s, slot: slot, file: file, model: info.model, progress: progress)
+    return slot
+}
+
+/// BEGIN, DATA… and END of `file` into `slot` (install.upload). Stops between requests when the task is cancelled:
+/// the stub keeps the half-written file aside and drops it at the next BEGIN.
+func upload(_ s: Requester, slot: Int, file: Data, model: UInt8, progress: (Double) -> Void) async throws {
     var begin = Data([UInt8(slot)])
     begin.le(UInt32(file.count))
     begin.le(crc32(file))
     _ = try check(try await s.call(Cmd.begin, begin))
     for off in stride(from: 0, to: file.count, by: dataMax) {
+        try Task.checkCancellation()
         var d = Data()
         d.le(UInt32(off))
         let end = min(off + dataMax, file.count)
         d += file[file.startIndex + off..<file.startIndex + end]
-        let r = try check(try await s.call(info.model == modelWp3 ? Cmd.dataWp3 : Cmd.data, d))
+        let r = try check(try await s.call(model == modelWp3 ? Cmd.dataWp3 : Cmd.data, d))
         guard r.count == 4, r.le(UInt32.self, at: 0) == UInt32(end) else { throw InstallError.refused(0xFE) }
         progress(Double(end) / Double(file.count))
     }
     _ = try check(try await s.call(Cmd.end, Data([0])))
-    return slot
 }
 
 /// Removes the app in `slot` with its data (stub DELETE). `busy` while that app runs on the watch.

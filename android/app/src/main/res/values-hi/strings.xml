@@ -380,6 +380,15 @@
     <string name="couldnt_delete_app">%1$s हटाया नहीं जा सका</string>
     <string name="not_a_watch_app">यह घड़ी का ऐप नहीं है</string>
     <string name="apps_need_patched_install">ऐप्स के लिए घड़ी पर पैच्ड फ़र्मवेयर चाहिए। पहले इसे फ़र्मवेयर पेज पर इंस्टॉल करें।</string>
+    <!-- figOS -->
+    <string name="requirements">ज़रूरतें</string>
+    <string name="needs_figos">figOS फ़र्मवेयर चाहिए</string>
+    <string name="needs_figos_install">इस ऐप के लिए घड़ी पर figOS फ़र्मवेयर चाहिए।</string>
+    <string name="figos_only">यह घड़ी figOS चलाती है, जो सिर्फ़ figOS ऐप्स लेता है।</string>
+    <string name="figos_too_big">ऐप 128 KB से बड़ा है, figOS इतना बड़ा नहीं लेता।</string>
+    <string name="figos_refused">figOS ने कहा: %1$s</string>
+    <string name="figos_running">figOS चल रहा है</string>
+    <string name="figos_list_failed">figOS ने अपने ऐप्स की सूची नहीं भेजी। दोबारा कोशिश के लिए फिर से कनेक्ट करें।</string>
     <string name="connect_failed_install">घड़ी से कनेक्ट नहीं हो सका। उसे फ़ोन के पास रखें, फिर दोबारा कोशिश करें।</string>
     <string name="delete_to_make_room">कोई ऐसा ऐप हटाएँ जो आप इस्तेमाल नहीं करते, फिर दोबारा कोशिश करें।</string>
     <plurals name="apps_on_watch">
@@ -423,4 +432,26 @@
         <item quantity="one">%1$d ऐप</item>
         <item quantity="other">%1$d ऐप्स</item>
     </plurals>
+    <string name="emoji">इमोजी</string>
+    <string name="size">आकार</string>
+    <string name="licence">लाइसेंस</string>
+    <string name="later">बाद में</string>
+    <string name="restore">वापस लाएँ</string>
+    <string name="restart_now">अभी रीस्टार्ट करें</string>
+    <string name="restart_watch_q">घड़ी रीस्टार्ट करें?</string>
+    <string name="emoji_wrong_model">इमोजी पैक सिर्फ़ CMF Watch Pro 2 पर काम करते हैं।</string>
+    <string name="emoji_stub_too_old">इस पैक को stub %1$d या नए वाला पैच किया गया फ़र्मवेयर चाहिए; घड़ी में stub %2$d है। पहले फ़र्मवेयर पेज पर फ़र्मवेयर अपडेट इंस्टॉल करें।</string>
+    <string name="emoji_needs_patched">इमोजी पैक के लिए घड़ी पर पैच किया गया फ़र्मवेयर चाहिए। पहले इसे फ़र्मवेयर पेज पर इंस्टॉल करें।</string>
+    <string name="emoji_installed_restart">%1$s घड़ी पर है। घड़ी रीस्टार्ट होने के बाद दिखेगा।</string>
+    <string name="emoji_removed_restart">घड़ी रीस्टार्ट होने के बाद मूल इमोजी वापस आ जाएँगे।</string>
+    <string name="couldnt_restore_emoji">मूल इमोजी वापस नहीं आ सके</string>
+    <string name="couldnt_restart_watch">घड़ी रीस्टार्ट नहीं हो सकी</string>
+    <string name="no_such_emoji_pack">ऐसा कोई इमोजी पैक नहीं है</string>
+    <string name="restore_stock_emoji_q">मूल इमोजी वापस लाएँ?</string>
+    <string name="restore_stock_emoji_text">इंस्टॉल किया गया पैक घड़ी से हट जाएगा; रीस्टार्ट के बाद इसके 52 मूल इमोजी वापस आ जाएँगे।</string>
+    <string name="restore_stock_emoji">मूल इमोजी वापस लाएँ</string>
+    <string name="restoring_stock_emoji">मूल इमोजी वापस लाए जा रहे हैं…</string>
+    <string name="restore_stock_emoji_footer">इंस्टॉल किया गया पैक घड़ी से हटाता है: रीस्टार्ट के बाद मूल इमोजी फिर दिखेंगे।</string>
+    <string name="emoji_footer">घड़ी की सूचनाओं के इमोजी बदलता है। भेजने में कुछ मिनट लगते हैं; घड़ी को फ़ोन के पास रखें। घड़ी रीस्टार्ट होने के बाद इमोजी दिखेंगे।</string>
+    <string name="emoji_requirements">Watch Pro 2, stub %1$d या नया</string>
 </resources>

@@ -12,10 +12,15 @@ struct WatchApp: Identifiable {
     let name: String
     /// nil: not on the watch (or the watch was not read)
     let header: PackageHeader?
+    /// figOS has no slots: its apps are numbered in its list's order, so non-nil still means "on the watch".
     let slot: Int?
+    /// The name figOS's `app list` gives it.
+    var label: String? = nil
 
     /// The store's name for it, else the package name.
-    @MainActor var title: String { StoreApps.shared.listing(name)?.name ?? name }
+    @MainActor var title: String { StoreApps.shared.listing(name)?.name ?? label ?? name }
+    /// A figOS app (WebAssembly, kind 3), on the watch.
+    var figos: Bool { header?.kind == kindWasm }
 
     @MainActor var detail: String {
         // the slot is on the app's page: in a row it is noise
@@ -30,9 +35,22 @@ struct WatchApp: Identifiable {
         return latest
     }
 
+    /// The apps on the watch, by slot; on figOS its `app list` (id, the version figOS kept with it, its size).
+    static func onWatch(_ loader: LoaderState?) -> [WatchApp] {
+        guard let loader else { return [] }
+        if loader.figos {
+            return (loader.figosApps ?? []).enumerated().map { i, a in
+                WatchApp(name: a.id, header: PackageHeader(kind: kindWasm, name: a.id, version: a.version, size: UInt32(a.bytes)),
+                         slot: i, label: a.name)
+            }
+        }
+        return loader.apps.sorted { $0.key < $1.key }.map { WatchApp(name: $0.value.name, header: $0.value, slot: $0.key) }
+    }
+
     @MainActor static func all(_ loader: LoaderState?, _ perms: Permissions) -> [WatchApp] {
-        let installed = (loader?.apps ?? [:]).sorted { $0.key < $1.key }
-            .map { WatchApp(name: $0.value.name, header: $0.value, slot: $0.key) }
+        let installed = onWatch(loader)
+        // figOS's apps use no phone services: no permissions to list
+        if loader?.figos == true { return installed }
         let names = Set(installed.map(\.name))
         return installed + perms.packages.filter { !names.contains($0) }.map { WatchApp(name: $0, header: nil, slot: nil) }
     }
@@ -40,15 +58,19 @@ struct WatchApp: Identifiable {
     /// Every app in the FMC store, the ones on the watch with their version and slot, then the installed and asked
     /// ones the store doesn't list.
     @MainActor static func store(_ loader: LoaderState?, _ perms: Permissions) -> [WatchApp] {
-        let installed = (loader?.apps ?? [:]).map { (slot: $0.key, header: $0.value) }
+        let installed = onWatch(loader)
         let store = StoreApps.shared
-        // the store's apps for another watch only are left out, unless one is on this watch
+        // the store's apps for another watch only are left out, unless one is on this watch; figOS takes figOS apps
+        // (`device` "figos") and nothing else, and no other watch takes them
         let device = WatchModel.shared.device
+        let figos = loader?.figos == true
         let listed = store.all.filter { l in
-            l.device.isEmpty || l.device == device || installed.contains { store.listing($0.header.name)?.slug == l.slug }
+            if installed.contains(where: { store.listing($0.name)?.slug == l.slug }) { return true }
+            if figos || l.device == figosDevice { return figos && l.device == figosDevice }
+            return l.device.isEmpty || l.device == device
         }.map { l in
-            if let on = installed.first(where: { store.listing($0.header.name)?.slug == l.slug }) {
-                WatchApp(name: on.header.name, header: on.header, slot: on.slot)
+            if let on = installed.first(where: { store.listing($0.name)?.slug == l.slug }) {
+                on
             } else {
                 WatchApp(name: l.slug, header: nil, slot: nil)
             }
@@ -158,6 +180,9 @@ struct CountBadge: View {
         }
     }
 }
+
+/// The store's `device` of a figOS app (a kind-3 package).
+let figosDevice = "figos"
 
 /// The header's u32 version as the store's MAJOR.MINOR.PATCH (apps/scripts/store build_number), else the number.
 func versionText(_ v: UInt32) -> String { v >= 1024 ? "\(v >> 20).\(v >> 10 & 1023).\(v & 1023)" : "\(v)" }
@@ -293,6 +318,7 @@ struct AppsTab: View {
                     if value == "firmware" { FirmwareView() }
                     else if value.hasPrefix("list:") { StoreListView(kind: String(value.dropFirst(5))) }
                     else if value.hasPrefix("store:") { AppView(name: String(value.dropFirst(6)), store: true) }
+                    else if value.hasPrefix("emoji:") { EmojiPackView(slug: String(value.dropFirst(6))) }
                     else if value.hasPrefix("headers:") {
                         let p = value.dropFirst(8).split(separator: "|", maxSplits: 1).map(String.init)
                         HeadersView(package: p[0], host: p.count > 1 ? p[1] : "")
@@ -387,6 +413,23 @@ struct AppsTab: View {
         }
         do {
             let pkg = try await fetch()
+            // figOS takes figOS apps (kind 3) only, and only figOS takes them
+            let figosApp = parseHeader(pkg)?.kind == kindWasm
+            if watch.loader?.figos == true {
+                guard figosApp else {
+                    error = Failure(title: failed, message: String(localized: "Your watch runs figOS, which takes figOS apps only. \(title) is an app for the App Loader."))
+                    return
+                }
+                let id = try await FirmwareModel.installFigos(pkg) { p in Task { @MainActor in self.progress[name] = p } }
+                DevLog.shared.log("\(id) installed on figOS")
+                if let slug { Analytics.track("app_installed", ["app": slug]) }
+                await watch.check()
+                return
+            }
+            guard !figosApp else {
+                error = Failure(title: failed, message: String(localized: "\(title) needs the figOS firmware on the watch."))
+                return
+            }
             // as wp2apps install and the loader: an app for another watch only doesn't go on this one
             guard packageDevices(pkg).contains(watch.device) else {
                 error = Failure(title: failed, message: String(localized: "\(title) is made for another watch model and can't run on this one."))
@@ -400,6 +443,15 @@ struct AppsTab: View {
             error = Failure(title: failed, message: String(localized: "\(title) or the Apps menu is open on the watch. Go back to the watch face, then try again."), retry: retry)
         } catch InstallError.noFreeSlot(let slots) {
             error = Failure(title: failed, message: String(localized: "All \(slots) app slots on the watch are taken. Delete an app you don't use, then try again."))
+        } catch FigosError.notInstalled(let why) {
+            error = Failure(title: failed, message: String(localized: "figOS didn't install it: \(why)"), retry: retry)
+            await watch.check()
+        } catch FigosError.refused(let why) {
+            error = Failure(title: failed, message: String(localized: "figOS refused it: \(why)"), retry: retry)
+        } catch WireError.timeout where watch.loader?.figos == true {
+            // after END the stub has the package: figOS installs it, but its word didn't reach the phone in time
+            error = Failure(title: failed, message: String(localized: "figOS didn't say whether \(title) installed. Pull to refresh to see the apps on the watch."))
+            await watch.check()
         } catch {
             self.error = Failure(title: failed, message: error.localizedDescription, retry: retry)
         }
@@ -412,6 +464,7 @@ extension AppUpdates {
         let title = StoreApps.shared.listing(name)?.name ?? name
         progress[name] = 0
         defer { progress[name] = nil }
+        if watch.loader?.figos == true { return await removeFigos(name, title: title, watch) }
         do {
             try await FirmwareModel.remove(slot: slot)
             DevLog.shared.log("\(name) removed from slot \(slot)")
@@ -425,6 +478,25 @@ extension AppUpdates {
             error = Failure(title: String(localized: "Couldn't delete \(title)"), message: String(localized: "\(title) is running on the watch. If it is a page next to the watch face, remove the page first: on the watch, long press \(title) in Apps → Remove page. Else go back to the watch face. Then try again."))
         } catch {
             self.error = Failure(title: String(localized: "Couldn't delete \(title)"), message: error.localizedDescription)
+        }
+    }
+}
+
+extension AppUpdates {
+    /// figOS removes the app with its data; it has no slots and asks nothing of the phone, so nothing here to forget.
+    private func removeFigos(_ id: String, title: String, _ watch: WatchModel) async {
+        let failed = String(localized: "Couldn't delete \(title)")
+        do {
+            try await FirmwareModel.removeFigos(id: id)
+            DevLog.shared.log("\(id) removed from figOS")
+            Analytics.track("app_removed", ["app": id])
+            await watch.check()
+        } catch FigosError.notRemoved(let why) {
+            error = Failure(title: failed, message: String(localized: "figOS didn't remove it: \(why)"))
+        } catch FigosError.refused(let why) {
+            error = Failure(title: failed, message: String(localized: "figOS refused it: \(why)"))
+        } catch {
+            self.error = Failure(title: failed, message: error.localizedDescription)
         }
     }
 }
@@ -521,7 +593,8 @@ struct AppsView: View {
                     Button("Install from File", systemImage: "plus") { picking = true }
                 }
             }
-            if !showAll, all.count > 1 { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+            // the order rides in the App Loader, which figOS doesn't have
+            if !showAll, all.count > 1, loader?.figos != true { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
             if case .success(let url) = result { Task { await AppUpdates.shared.installFile(url, watch) } }
@@ -542,8 +615,10 @@ struct AppsView: View {
         .task { if watch.phase == .idle { await watch.check() } }
         .refreshable {
             async let store: () = StoreApps.shared.load(force: true)
+            async let emoji: () = EmojiPacks.shared.load(force: true)
             await watch.check()
             await store
+            await emoji
         }
     }
 
@@ -581,7 +656,8 @@ struct AppsView: View {
                         Text(s).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                 }
-                if let loader {
+                // figOS has no slots
+                if let loader, !loader.figos {
                     SlotBar(used: loader.apps.count, total: loader.slots).padding(.top, 2)
                 }
                 Group {
@@ -653,6 +729,10 @@ struct AppsView: View {
         default: break
         }
         guard let loader else { return String(localized: "Connect to see the apps on the watch and install new ones.") }
+        if loader.figos {
+            return loader.figosApps == nil ? String(localized: "figOS didn't list its apps. Pull to refresh to try again.")
+                : String(localized: "figOS apps from the Store install over Bluetooth.")
+        }
         if apps.isEmpty { return String(localized: "Find one in the Store.") }
         let free = loader.slots - loader.apps.count
         return free == 0 ? String(localized: "All \(loader.slots) slots are taken. Delete an app to make room.")
@@ -725,6 +805,7 @@ struct AppsView: View {
             } footer: {
                 if AppOrder.shared.sending { Text("Sending the order to the watch…") }
                 else if let s = AppOrder.shared.status { Text(s) }
+                else if watch.listedLoader?.figos == true { Text("Swipe left to delete.") }
                 else if on.count > 1 { Text("Swipe left to delete. Edit sets the order of the Apps menu.") }
             }
         }
@@ -865,9 +946,14 @@ struct AppView: View {
                     if !listing.author.isEmpty { LabeledContent("Developer", value: listing.author) }
                     if !listing.version.isEmpty { LabeledContent("Version", value: listing.version) }
                     if let h = app.header, let slot = app.slot {
-                        LabeledContent("On the watch", value: "\(versionText(h.version)) · slot \(slot)")
+                        LabeledContent("On the watch", value: app.figos ? versionText(h.version) : "\(versionText(h.version)) · slot \(slot)")
                     }
-                    if !listing.abi.isEmpty { LabeledContent("Loader ABI", value: listing.abi) }
+                    if listing.device == figosDevice {
+                        LabeledContent("Requirements", value: String(localized: "Needs the figOS firmware"))
+                    } else {
+                        LabeledContent("Requirements", value: String(localized: "Needs the patched firmware and the App Loader"))
+                        if !listing.abi.isEmpty { LabeledContent("Loader ABI", value: listing.abi) }
+                    }
                     if let url = URL(string: listing.source), !listing.source.isEmpty {
                         Link(destination: url) { LabeledContent("Source code") { Image(systemName: "arrow.up.right.square") } }
                     }
@@ -922,7 +1008,9 @@ struct AppView: View {
                     Text("\(app.title) asked the phone to fetch these on its own, for its widget or page on the watch. They run while the phone is connected to the watch.")
                 }
             }
-            if caps.isEmpty {
+            if app.figos {
+                // figOS's apps call no phone services
+            } else if caps.isEmpty {
                 Section {
                     Text("\(app.title) hasn't asked for anything on your phone.").foregroundStyle(.secondary)
                 }
@@ -979,14 +1067,16 @@ struct AppView: View {
                 Section("Information") {
                     LabeledContent("Version", value: versionText(h.version))
                     if let author = listing?.author, !author.isEmpty { LabeledContent("Developer", value: author) }
-                    LabeledContent("Slot", value: "\(slot)")
+                    if app.figos { LabeledContent("Size", value: Int64(h.size).formatted(.byteCount(style: .file))) }
+                    else { LabeledContent("Slot", value: "\(slot)") }
                 }
                 // last, as in iOS Settings: the one thing here that can't be undone
                 Section {
                     Button("Delete from the Watch", role: .destructive) { deleting = true }
                         .disabled(AppUpdates.shared.progress[name] != nil)
                 } footer: {
-                    Text("Removes \(app.title) and its data from the watch, and forgets its permissions.")
+                    if app.figos { Text("Removes \(app.title) and its data from the watch.") }
+                    else { Text("Removes \(app.title) and its data from the watch, and forgets its permissions.") }
                 }
             }
     }
@@ -1044,7 +1134,7 @@ private struct InfoStrip: View {
                 cell("DOWNLOADS", listing.downloads.formatted(.number.notation(.compactName)), "arrow.down.circle")
                 if !listing.version.isEmpty { cell("VERSION", listing.version, nil) }
                 if !listing.author.isEmpty { cell("DEVELOPER", nil, "person.crop.square", caption: listing.author) }
-                if let slot = app.slot { cell("SLOT", "\(slot)", nil, caption: String(localized: "on the watch")) }
+                if let slot = app.slot, !app.figos { cell("SLOT", "\(slot)", nil, caption: String(localized: "on the watch")) }
                 if let date = updated { cell("UPDATED", nil, "calendar", caption: date.formatted(.relative(presentation: .named))) }
             }
             .padding(.horizontal, 12)

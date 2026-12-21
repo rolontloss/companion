@@ -30,6 +30,7 @@ import tools.fmc.companion.wire.hexOrNull
 import tools.fmc.companion.wire.installFace
 import tools.fmc.companion.wire.isWatch3Pro
 import tools.fmc.companion.wire.readLoader
+import tools.fmc.companion.wire.figosList
 import tools.fmc.companion.wire.watchDevice
 import tools.fmc.companion.wire.watchCompat
 import tools.fmc.companion.wire.stubVersion
@@ -57,19 +58,29 @@ suspend fun readWatch(context: Context, store: SecureStore): LoaderState? {
                 val cached = store[account]
                 val (session, secret) = KSession.open(link, cached, register = false)
                 store[account] = secret
-                readLoader(session)?.let { return@withTimeout it }
+                readLoader(session)?.let { return@withTimeout withFigosApps(session, it) }
                 // K changes with a factory reset: a cached one that gets no answer is read again once, and only asked
                 // again when it really changed (FMC Systems' review of the iOS app: no second 2.5 s on stock watches)
                 if (cached == null) return@withTimeout null
                 val (fresh, newSecret) = KSession.open(link, register = false)
                 if (newSecret == cached) return@withTimeout null
                 store[account] = newSecret
-                readLoader(fresh)
+                readLoader(fresh)?.let { withFigosApps(fresh, it) }
             }
         }
     } finally {
         link.disconnect()
     }
+}
+
+/**
+ * On figOS, its `app list` over the console: a PING first, so the stub sends this host the answers. The state as it
+ * is (figosApps null) when figOS doesn't answer.
+ */
+private suspend fun withFigosApps(session: KSession, state: LoaderState): LoaderState {
+    if (!state.figos) return state
+    return runCatching { session.ping(); state.copy(figosApps = figosList(session)) }
+        .onFailure { if (it is CancellationException) throw it }.getOrDefault(state)
 }
 
 class FaceInstallError(message: String) : Exception(message)

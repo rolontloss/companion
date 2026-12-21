@@ -390,6 +390,15 @@
     <string name="couldnt_delete_app">Не вдалося видалити %1$s</string>
     <string name="not_a_watch_app">Це не застосунок для годинника</string>
     <string name="apps_need_patched_install">Застосункам потрібна пропатчена прошивка на годиннику. Спершу встановіть її на сторінці «Прошивка».</string>
+    <!-- figOS -->
+    <string name="requirements">Вимоги</string>
+    <string name="needs_figos">Потрібна прошивка figOS</string>
+    <string name="needs_figos_install">Цьому застосунку потрібна прошивка figOS на годиннику.</string>
+    <string name="figos_only">На цьому годиннику figOS, а вона приймає лише застосунки figOS.</string>
+    <string name="figos_too_big">Застосунок більший за 128 КБ — більше, ніж приймає figOS.</string>
+    <string name="figos_refused">Відповідь figOS: %1$s</string>
+    <string name="figos_running">Працює figOS</string>
+    <string name="figos_list_failed">figOS не надіслала список застосунків. Підключіться ще раз, щоб повторити.</string>
     <string name="connect_failed_install">Не вдалося підключитися до годинника. Тримайте його поруч із телефоном і спробуйте ще раз.</string>
     <string name="delete_to_make_room">Видаліть непотрібний застосунок і спробуйте ще раз.</string>
     <plurals name="apps_on_watch">
@@ -439,4 +448,26 @@
         <item quantity="many">%1$d застосунків</item>
         <item quantity="other">%1$d застосунку</item>
     </plurals>
+    <string name="emoji">Емодзі</string>
+    <string name="size">Розмір</string>
+    <string name="licence">Ліцензія</string>
+    <string name="later">Пізніше</string>
+    <string name="restore">Повернути</string>
+    <string name="restart_now">Перезавантажити</string>
+    <string name="restart_watch_q">Перезавантажити годинник?</string>
+    <string name="emoji_wrong_model">Набори емодзі працюють лише на CMF Watch Pro 2.</string>
+    <string name="emoji_stub_too_old">Цьому набору потрібна патчена прошивка зі stub %1$d або новіше; на годиннику stub %2$d. Спершу встановіть оновлення прошивки на сторінці «Прошивка».</string>
+    <string name="emoji_needs_patched">Для наборів емодзі потрібна патчена прошивка на годиннику. Спершу встановіть її на сторінці «Прошивка».</string>
+    <string name="emoji_installed_restart">%1$s на годиннику. Емодзі з’являться після перезавантаження годинника.</string>
+    <string name="emoji_removed_restart">Стандартні емодзі повернуться після перезавантаження годинника.</string>
+    <string name="couldnt_restore_emoji">Не вдалося повернути стандартні емодзі</string>
+    <string name="couldnt_restart_watch">Не вдалося перезавантажити годинник</string>
+    <string name="no_such_emoji_pack">Такого набору емодзі немає</string>
+    <string name="restore_stock_emoji_q">Повернути стандартні емодзі?</string>
+    <string name="restore_stock_emoji_text">Встановлений набір буде видалено з годинника; 52 стандартні емодзі повернуться після перезавантаження.</string>
+    <string name="restore_stock_emoji">Повернути стандартні емодзі</string>
+    <string name="restoring_stock_emoji">Повертаємо стандартні емодзі…</string>
+    <string name="restore_stock_emoji_footer">Видаляє встановлений набір з годинника: стандартні емодзі повернуться після перезавантаження.</string>
+    <string name="emoji_footer">Замінює емодзі в сповіщеннях на годиннику. Надсилання триває кілька хвилин; тримайте годинник біля телефона. Емодзі з’являться після перезавантаження годинника.</string>
+    <string name="emoji_requirements">Watch Pro 2, stub %1$d або новіше</string>
 </resources>

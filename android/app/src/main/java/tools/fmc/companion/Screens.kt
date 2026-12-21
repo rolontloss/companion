@@ -216,7 +216,10 @@ fun App(model: AppModel, nav: Nav) {
             saveableStateHolder.SaveableStateProvider(key) {
                 when {
                     nav.signingIn -> SignInScreen(model) { nav.signingIn = false }
-                    nav.app != null -> AppScreen(model, nav.app!!, { nav.app = it }) { nav.app = null }
+                    nav.app != null -> AppScreen(model, nav.app!!, {
+                        // the Firmware page sits under the app pages: close them, back from it is the Apps tab
+                        if (it == "firmware") { while (nav.app != null) nav.app = null; nav.firmware = true } else nav.app = it
+                    }) { nav.app = null }
                     nav.developer -> DeveloperScreen { nav.developer = false }
                     nav.firmware -> FirmwareScreen(model) { nav.firmware = false }
                     nav.rescue -> RescueScreen(model.store) { nav.rescue = false }

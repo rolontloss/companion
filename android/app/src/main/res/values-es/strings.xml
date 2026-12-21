@@ -384,6 +384,15 @@
     <string name="couldnt_delete_app">No se pudo eliminar %1$s</string>
     <string name="not_a_watch_app">No es una app del reloj</string>
     <string name="apps_need_patched_install">Las apps necesitan el firmware parcheado en el reloj. Instálalo primero en la página Firmware.</string>
+    <!-- figOS -->
+    <string name="requirements">Requisitos</string>
+    <string name="needs_figos">Necesita el firmware figOS</string>
+    <string name="needs_figos_install">Esta app necesita el firmware figOS en el reloj.</string>
+    <string name="figos_only">Este reloj usa figOS, que solo acepta apps de figOS.</string>
+    <string name="figos_too_big">La app pesa más de 128 KB, más de lo que acepta figOS.</string>
+    <string name="figos_refused">figOS respondió: %1$s</string>
+    <string name="figos_running">Con figOS</string>
+    <string name="figos_list_failed">figOS no dio la lista de sus apps. Conecta de nuevo para volver a intentarlo.</string>
     <string name="connect_failed_install">No se pudo conectar con el reloj. Tenlo junto al teléfono e inténtalo de nuevo.</string>
     <string name="delete_to_make_room">Elimina una app que no uses e inténtalo de nuevo.</string>
     <plurals name="apps_on_watch">
@@ -429,4 +438,26 @@
         <item quantity="one">%1$d app</item>
         <item quantity="other">%1$d apps</item>
     </plurals>
+    <string name="emoji">Emoji</string>
+    <string name="size">Tamaño</string>
+    <string name="licence">Licencia</string>
+    <string name="later">Más tarde</string>
+    <string name="restore">Restaurar</string>
+    <string name="restart_now">Reiniciar ahora</string>
+    <string name="restart_watch_q">¿Reiniciar el reloj?</string>
+    <string name="emoji_wrong_model">Los paquetes de emoji solo funcionan en el CMF Watch Pro 2.</string>
+    <string name="emoji_stub_too_old">Este paquete necesita el firmware parcheado con stub %1$d o posterior; el reloj tiene stub %2$d. Instala primero la actualización en la página Firmware.</string>
+    <string name="emoji_needs_patched">Los paquetes de emoji necesitan el firmware parcheado en el reloj. Instálalo primero en la página Firmware.</string>
+    <string name="emoji_installed_restart">%1$s está en el reloj. Se verá cuando el reloj se reinicie.</string>
+    <string name="emoji_removed_restart">Los emoji de serie vuelven cuando el reloj se reinicie.</string>
+    <string name="couldnt_restore_emoji">No se pudieron restaurar los emoji de serie</string>
+    <string name="couldnt_restart_watch">No se pudo reiniciar el reloj</string>
+    <string name="no_such_emoji_pack">No existe ese paquete de emoji</string>
+    <string name="restore_stock_emoji_q">¿Restaurar los emoji de serie?</string>
+    <string name="restore_stock_emoji_text">El paquete instalado se borra del reloj; sus 52 emoji de serie vuelven tras reiniciarse.</string>
+    <string name="restore_stock_emoji">Restaurar emoji de serie</string>
+    <string name="restoring_stock_emoji">Restaurando los emoji de serie…</string>
+    <string name="restore_stock_emoji_footer">Borra el paquete instalado del reloj: los emoji de serie vuelven tras reiniciarse.</string>
+    <string name="emoji_footer">Sustituye los emoji de las notificaciones del reloj. El envío tarda unos minutos; mantén el reloj cerca del teléfono. Los emoji se ven cuando el reloj se reinicia.</string>
+    <string name="emoji_requirements">Watch Pro 2, stub %1$d o posterior</string>
 </resources>

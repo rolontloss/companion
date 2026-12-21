@@ -186,7 +186,8 @@ object FirmwareModel {
 
     /** The store's loader differs from the one on the watch (or the watch has none). Its header version is always 1. */
     fun loaderUpdate(state: LoaderState?): Boolean {
-        if (ownLoader) return false
+        // figOS keeps its own loader whatever line the phone remembers
+        if (ownLoader || state?.figos == true) return false
         // the store's loader with the phone's app order in it: that is what Update installs
         val want = check?.loaderPackage?.let { parseHeader(AppOrder.patched(it)) } ?: return false
         return state != null && state.loader?.crc != want.crc
@@ -764,14 +765,26 @@ private fun NotesDialog(notes: List<FirmwareModel.Note>, close: () -> Unit) = Al
 suspend fun kInstall(context: Context, model: AppModel, pkg: ByteArray, progress: (Double) -> Unit) =
     kRun(context, model) { install(it, pkg, progress) }
 
-suspend fun kRun(context: Context, model: AppModel, body: suspend (KSession) -> Unit) {
+/**
+ * A figOS app: the package into slot 0xFB, then figOS's own outcome on the console (within about 10 s). A PING first
+ * registers this host for the answers; polling keeps it listening while figOS installs.
+ */
+suspend fun figosInstall(context: Context, model: AppModel, pkg: ByteArray, id: String, progress: (Double) -> Unit) =
+    kRun(context, model) {
+        it.ping()
+        install(it, pkg, progress)
+        it.pollMs = 2000
+        tools.fmc.companion.wire.figosInstalled(it, id)
+    }
+
+suspend fun kRun(context: Context, model: AppModel, timeoutMs: Long = 240_000, body: suspend (KSession) -> Unit) {
     val services = model.services
     if (services) RpcService.stop(context)
     val link = BleLink(context)
     WatchLink.using.incrementAndGet()
     try {
         // the stub takes a package of up to 256 KB: some 2050 requests, over two minutes at 60 ms each
-        withTimeout(240_000) {
+        withTimeout(timeoutMs) {
             link.connect()
             // ponytail: K read fresh each time (a few seconds) rather than trying the cached one first
             kLock.withLock {

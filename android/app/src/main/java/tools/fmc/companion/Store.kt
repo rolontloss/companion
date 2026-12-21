@@ -55,6 +55,7 @@ fun LazyListScope.storeHome(model: AppModel, apps: List<WatchApp>, open: (String
     item("new") { StoreShelf(model, str(R.string.store_new), "new", StoreFilter().apply(listed), open) }
     item("categories") { CategoryGrid(listed, open) }
     item("popular") { StoreShelf(model, str(R.string.sort_popular), "popular", popular, open, ranked = true) }
+    emojiShelf(open)
     item("games") {
         StoreShelf(model, categoryTitle(AppCategory.GAMES), "category:games",
             StoreFilter(category = AppCategory.GAMES, sort = StoreFilter.Sort.DOWNLOADS).apply(listed), open)

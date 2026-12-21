@@ -69,7 +69,7 @@ actor KLock {
 
     /// What WatchModel.check read: the apps by slot, and a loader on a watch that had none.
     func update(_ state: LoaderState?) {
-        guard let state else { return }
+        guard let state, !state.figos else { return }
         apps = state.apps.mapValues(\.name)
         stub = state.stub.version
         if task == nil { start() }
@@ -90,6 +90,11 @@ actor KLock {
             let (session, state) = try await KLock.shared.run { try await WatchModel.open(link) }
             guard let state else {
                 DevLog.shared.log("stock firmware: not listening")
+                return true
+            }
+            // figOS's apps call no phone services, and its console's answers are the app list's, not RPC
+            guard !state.figos else {
+                DevLog.shared.log("figOS: not listening")
                 return true
             }
             apps = state.apps.mapValues(\.name)

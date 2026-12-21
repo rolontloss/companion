@@ -26,6 +26,7 @@ struct StoreHome: View {
         bare { StoreShelf(title: String(localized: "New"), kind: "new", apps: StoreFilter(sort: .newest).apply(listed)) }
         bare { CategoryGrid(apps: listed) }
         bare { StoreShelf(title: String(localized: "Popular"), kind: "popular", apps: popular, ranked: true) }
+        bare { EmojiShelf() }
         bare { StoreShelf(title: AppCategory.games.title, kind: "category:games", apps: StoreFilter(category: .games, sort: .downloads).apply(listed)) }
         bare {
             StoreShelf(title: String(localized: "Works with FMC Companion"), kind: "companion:fmc-companion",

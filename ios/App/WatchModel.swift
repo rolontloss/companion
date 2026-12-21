@@ -88,7 +88,18 @@ import WireKit
         try await link.connect()
         AppOrder.shared.watch = link.watchID?.uuidString
         device = watchDevice(link.watchName)
-        return try await KLock.shared.run { try await Self.open(link) }.1
+        return try await KLock.shared.run {
+            let (session, state) = try await Self.open(link)
+            guard var state, state.figos else { return state }
+            // figOS's apps come from its console; unread (a stock popup over figOS, say), the list says so
+            do {
+                try await session.listen()
+                state.figosApps = try await figosList(session)
+            } catch {
+                await DevLog.shared.log("figOS app list: \(error)")
+            }
+            return state
+        }
     }
 
     /// A K session on `link` and the loader it reads: the cached K first, read again once when it gets no answer

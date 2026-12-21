@@ -14,8 +14,12 @@ const val MODEL_WP3 = 2
 /** `version` is 1 for every stub from before the release was readable; `abiMinor` null on stub 1. */
 data class Stub(val version: Long, val abiMinor: Int?, val model: Int = MODEL_WP2)
 
-/** `apps`: slot → app. */
-data class LoaderState(val stub: Stub, val loader: PackageHeader?, val apps: Map<Int, PackageHeader>) {
+/**
+ * `apps`: slot → app. [figos]: the watch runs figOS (INFO 0xFC), which takes figOS apps only: its slots aren't read,
+ * and [figosApps] is its `app list` (null until read, or when it didn't answer).
+ */
+data class LoaderState(val stub: Stub, val loader: PackageHeader?, val apps: Map<Int, PackageHeader>,
+                       val figos: Boolean = false, val figosApps: List<FigosApp>? = null) {
     /** How many app slots this stub has. */
     val slots get() = appSlots(stub.version)
 }
@@ -45,7 +49,8 @@ suspend fun readLoader(s: Requester, probeMs: Long = 2500): LoaderState? {
         val r = s.call(Cmd.INFO, bytes(slot), 4000)
         return if (r.isNotEmpty() && r.u8(0) == Status.OK.code) parseHeader(r.copyOfRange(1, r.size)) else null
     }
+    val figos = parseShellReply(s.call(Cmd.INFO, bytes(SHELL_SLOT), 4000))
     val apps = sortedMapOf<Int, PackageHeader>()
-    for (slot in 0 until appSlots(stub.version)) read(slot)?.let { apps[slot] = it }
-    return LoaderState(stub, read(LOADER_SLOT), apps)
+    if (!figos) for (slot in 0 until appSlots(stub.version)) read(slot)?.let { apps[slot] = it }
+    return LoaderState(stub, read(LOADER_SLOT), apps, figos)
 }

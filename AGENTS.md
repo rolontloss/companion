@@ -7,3 +7,5 @@
   against the cmf-watch-sdk emulator from the Android emulator.
 - [docs/rescue.md](docs/rescue.md): Rescue a stuck watch. What it needs (a key the app already holds), the command,
   how it waits for the watch and how fast it gets there.
+- [docs/emoji-packs.md](docs/emoji-packs.md): emoji packs from the store: slot 0xFD, the stub and model check, restart,
+  progress and cancel, the test vectors.

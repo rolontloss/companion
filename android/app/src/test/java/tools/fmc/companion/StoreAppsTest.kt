@@ -2,7 +2,9 @@ package tools.fmc.companion
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class StoreAppsTest {
     @Test
@@ -22,5 +24,14 @@ class StoreAppsTest {
         assertEquals("0.2.0", versionText(2048))
         assertEquals("1.2.3", versionText((1L shl 20) or (2L shl 10) or 3))
         assertEquals("1", versionText(1)) // SDK examples: a plain number
+    }
+
+    @Test
+    fun figosListingsByDevice() {
+        val m = StoreApps.parse("""{"items":[
+            {"collectionId":"c1","icon":"","id":"a","name":"Tally","slug":"tally","device":"figos"},
+            {"collectionId":"c1","icon":"","id":"b","name":"Snake","slug":"snake","device":""}]}""")
+        assertTrue(m["tally"]!!.figos)
+        assertFalse(m["snake"]!!.figos)
     }
 }

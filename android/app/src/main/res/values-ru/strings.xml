@@ -390,6 +390,15 @@
     <string name="couldnt_delete_app">Не удалось удалить %1$s</string>
     <string name="not_a_watch_app">Это не приложение для часов</string>
     <string name="apps_need_patched_install">Приложениям нужна пропатченная прошивка на часах. Сначала установите её на странице «Прошивка».</string>
+    <!-- figOS -->
+    <string name="requirements">Требования</string>
+    <string name="needs_figos">Нужна прошивка figOS</string>
+    <string name="needs_figos_install">Этому приложению нужна прошивка figOS на часах.</string>
+    <string name="figos_only">На этих часах figOS, а она принимает только приложения figOS.</string>
+    <string name="figos_too_big">Приложение больше 128 КБ — больше, чем принимает figOS.</string>
+    <string name="figos_refused">Ответ figOS: %1$s</string>
+    <string name="figos_running">Работает figOS</string>
+    <string name="figos_list_failed">figOS не прислала список приложений. Подключитесь ещё раз, чтобы повторить.</string>
     <string name="connect_failed_install">Не удалось подключиться к часам. Держите их рядом с телефоном и попробуйте снова.</string>
     <string name="delete_to_make_room">Удалите ненужное приложение и попробуйте снова.</string>
     <plurals name="apps_on_watch">
@@ -439,4 +448,26 @@
         <item quantity="many">%1$d приложений</item>
         <item quantity="other">%1$d приложения</item>
     </plurals>
+    <string name="emoji">Эмодзи</string>
+    <string name="size">Размер</string>
+    <string name="licence">Лицензия</string>
+    <string name="later">Позже</string>
+    <string name="restore">Вернуть</string>
+    <string name="restart_now">Перезагрузить</string>
+    <string name="restart_watch_q">Перезагрузить часы?</string>
+    <string name="emoji_wrong_model">Наборы эмодзи работают только на CMF Watch Pro 2.</string>
+    <string name="emoji_stub_too_old">Этому набору нужна патченая прошивка со stub %1$d или новее; на часах stub %2$d. Сначала установите обновление прошивки на странице «Прошивка».</string>
+    <string name="emoji_needs_patched">Для наборов эмодзи нужна патченая прошивка на часах. Сначала установите её на странице «Прошивка».</string>
+    <string name="emoji_installed_restart">%1$s на часах. Эмодзи появятся после перезагрузки часов.</string>
+    <string name="emoji_removed_restart">Стандартные эмодзи вернутся после перезагрузки часов.</string>
+    <string name="couldnt_restore_emoji">Не удалось вернуть стандартные эмодзи</string>
+    <string name="couldnt_restart_watch">Не удалось перезагрузить часы</string>
+    <string name="no_such_emoji_pack">Такого набора эмодзи нет</string>
+    <string name="restore_stock_emoji_q">Вернуть стандартные эмодзи?</string>
+    <string name="restore_stock_emoji_text">Установленный набор удалится с часов; 52 стандартных эмодзи вернутся после перезагрузки.</string>
+    <string name="restore_stock_emoji">Вернуть стандартные эмодзи</string>
+    <string name="restoring_stock_emoji">Возвращаем стандартные эмодзи…</string>
+    <string name="restore_stock_emoji_footer">Удаляет установленный набор с часов: стандартные эмодзи вернутся после перезагрузки.</string>
+    <string name="emoji_footer">Заменяет эмодзи в уведомлениях на часах. Отправка занимает несколько минут; держите часы рядом с телефоном. Эмодзи появятся после перезагрузки часов.</string>
+    <string name="emoji_requirements">Watch Pro 2, stub %1$d или новее</string>
 </resources>
