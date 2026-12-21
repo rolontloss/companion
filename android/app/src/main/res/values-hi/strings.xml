@@ -66,7 +66,7 @@
 
     <string name="downloading_update">%1$s डाउनलोड हो रहा है…</string>
     <string name="update_to">%1$s पर अपडेट करें</string>
-    <string name="watch_footer">घड़ी को Nothing X में कनेक्ट रखें। यह ऐप उससे सिर्फ़ पढ़ता है।</string>
+    <string name="watch_footer">घड़ी को Nothing X में कनेक्ट रखें।</string>
     <string name="faces_read_failed">घड़ी पर फ़ेस पढ़े नहीं जा सके: %1$s</string>
     <string name="faces_change_failed">घड़ी पर फ़ेस बदले नहीं जा सके: %1$s</string>
     <string name="delete_face_title">%1$s हटाएँ?</string>

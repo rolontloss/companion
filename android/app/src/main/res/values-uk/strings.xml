@@ -66,7 +66,7 @@
 
     <string name="downloading_update">Завантажується %1$s…</string>
     <string name="update_to">Оновити до %1$s</string>
-    <string name="watch_footer">Тримайте годинник підключеним у Nothing X. Застосунок лише читає з нього дані.</string>
+    <string name="watch_footer">Тримайте годинник підключеним у Nothing X.</string>
     <string name="faces_read_failed">Не вдалося прочитати циферблати на годиннику: %1$s</string>
     <string name="faces_change_failed">Не вдалося змінити циферблати на годиннику: %1$s</string>
     <string name="delete_face_title">Видалити %1$s?</string>

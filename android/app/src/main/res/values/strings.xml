@@ -72,7 +72,7 @@
     <!-- Watch tab -->
     <string name="downloading_update">Downloading %1$s…</string>
     <string name="update_to">Update to %1$s</string>
-    <string name="watch_footer">Keep the watch connected in Nothing X. The app only reads from it.</string>
+    <string name="watch_footer">Keep the watch connected in Nothing X.</string>
     <string name="faces_read_failed">Couldn\'t read the faces on the watch: %1$s</string>
     <string name="faces_change_failed">Couldn\'t change the faces on the watch: %1$s</string>
     <string name="delete_face_title">Delete %1$s?</string>
