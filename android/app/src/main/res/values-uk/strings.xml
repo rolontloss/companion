@@ -508,4 +508,26 @@
     <string name="widget_daily">Цілі на день</string>
     <string name="widgets_left">Перемістити ліворуч</string>
     <string name="widgets_right">Перемістити праворуч</string>
+    <string name="notif_icons_title">Значки сповіщень</string>
+    <string name="notif_icons_own">Годинник показує свій значок на кожному сповіщенні.</string>
+    <string name="notif_icons_on">Сповіщення на годиннику показують значки цих застосунків.</string>
+    <string name="notif_icons_sending">Значки надсилаються на годинник.</string>
+    <string name="notif_icons_needs_firmware">Потрібна новіша прошивка. Оновіть її на сторінці «Прошивка».</string>
+    <string name="notif_icons_empty">Застосунків поки немає. Застосунок з’явиться тут, коли годинник покаже його сповіщення.</string>
+    <string name="notif_icons_footer">Значки й назви беруться із застосунків на цьому телефоні. Список застосунків лишається на телефоні та годиннику.</string>
+    <string name="notif_icons_not_on_phone">Немає на цьому телефоні</string>
+    <string name="notif_icons_new">Новий</string>
+    <string name="notif_icons_install">Надіслати значки на годинник</string>
+    <string name="notif_icons_update">Оновити значки на годиннику</string>
+    <string name="notif_icons_remove">Видалити значки з годинника</string>
+    <string name="notif_icons_read_failed">Не вдалося прочитати годинник: %1$s</string>
+    <string name="notif_icons_send_failed">Не вдалося надіслати значки: %1$s</string>
+    <string name="notif_icons_remove_failed">Не вдалося видалити значки: %1$s</string>
+    <string name="notif_icons_collision">Годинник не може розрізнити два з цих застосунків. Їхні значки не надіслано.</string>
+    <plurals name="notif_icons_missing">
+        <item quantity="one">У %1$d застосунку ще немає значка на годиннику.</item>
+        <item quantity="few">У %1$d застосунків ще немає значків на годиннику.</item>
+        <item quantity="many">У %1$d застосунків ще немає значків на годиннику.</item>
+        <item quantity="other">У %1$d застосунку ще немає значків на годиннику.</item>
+    </plurals>
 </resources>

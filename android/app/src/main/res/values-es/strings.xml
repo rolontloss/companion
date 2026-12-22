@@ -498,4 +498,24 @@
     <string name="widget_daily">Objetivos diarios</string>
     <string name="widgets_left">Mover a la izquierda</string>
     <string name="widgets_right">Mover a la derecha</string>
+    <string name="notif_icons_title">Iconos de notificaciones</string>
+    <string name="notif_icons_own">Tu reloj muestra su propio icono en cada notificación.</string>
+    <string name="notif_icons_on">Las notificaciones de tu reloj muestran los iconos de estas apps.</string>
+    <string name="notif_icons_sending">Enviando los iconos al reloj.</string>
+    <string name="notif_icons_needs_firmware">Necesita un firmware más reciente. Actualízalo en la página Firmware.</string>
+    <string name="notif_icons_empty">Todavía no hay apps. Una app aparece aquí cuando el reloj muestra una de sus notificaciones.</string>
+    <string name="notif_icons_footer">Los iconos y los nombres vienen de las apps de este teléfono. La lista de apps se queda en este teléfono y en el reloj.</string>
+    <string name="notif_icons_not_on_phone">No está en este teléfono</string>
+    <string name="notif_icons_new">Nueva</string>
+    <string name="notif_icons_install">Enviar iconos al reloj</string>
+    <string name="notif_icons_update">Actualizar iconos en el reloj</string>
+    <string name="notif_icons_remove">Quitar iconos del reloj</string>
+    <string name="notif_icons_read_failed">No se pudo leer el reloj: %1$s</string>
+    <string name="notif_icons_send_failed">No se pudieron enviar los iconos: %1$s</string>
+    <string name="notif_icons_remove_failed">No se pudieron quitar los iconos: %1$s</string>
+    <string name="notif_icons_collision">El reloj no puede distinguir dos de estas apps. Sus iconos no se enviaron.</string>
+    <plurals name="notif_icons_missing">
+        <item quantity="one">%1$d app todavía no tiene su icono en el reloj.</item>
+        <item quantity="other">%1$d apps todavía no tienen su icono en el reloj.</item>
+    </plurals>
 </resources>

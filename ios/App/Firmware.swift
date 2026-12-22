@@ -329,7 +329,7 @@ import WireKit
     }
 
     /// One K session of its own; the services' listener holds K, so it is off meanwhile.
-    private static func k<T: Sendable>(_ body: @escaping @Sendable (KSession) async throws -> T) async throws -> T {
+    static func k<T: Sendable>(_ body: @escaping @Sendable (KSession) async throws -> T) async throws -> T {
         RPCListener.shared.stop()
         defer { RPCListener.shared.resume() }
         let link = BLELink()
