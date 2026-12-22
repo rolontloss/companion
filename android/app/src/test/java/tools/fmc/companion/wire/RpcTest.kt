@@ -216,7 +216,7 @@ class RpcTest {
     @Test fun color() = assertEquals(0xF800, rgb565(0xFFFF0000.toInt()))
 
     /** Grants as the dispatcher reads them; `slow` makes the service miss the budget. */
-    private class FakePhone(val grants: MutableMap<String, Boolean> = mutableMapOf(), var os: Boolean = true) : Phone {
+    private open class FakePhone(val grants: MutableMap<String, Boolean> = mutableMapOf(), var os: Boolean = true) : Phone {
         val asked = mutableListOf<String>()
         val writes = mutableListOf<Boolean>()
         val calls = mutableListOf<Pair<Int, ByteArray>>()
@@ -232,6 +232,14 @@ class RpcTest {
             if (slow) delay(10_000)
             calls += method to args
             return listOf(bytes(method))
+        }
+        val wavs = mutableListOf<ByteArray>()
+        var transcript = "hello"
+        var transcribeError: Int? = null
+        override suspend fun transcribe(pkg: String, wav: ByteArray): String {
+            wavs += wav
+            transcribeError?.let { throw RpcError(it) }
+            return transcript
         }
     }
 
@@ -285,6 +293,174 @@ class RpcTest {
         answer("a", a, p)
         answer("b", a, p)
         assertEquals(RpcStatus.OK, status(answer("a", b, p)), "parts are per package")
+    }
+
+    private fun pcmShorts(d: ByteArray) = ShortArray(d.size / 2) { i -> (d.u8(2 * i) or (d.u8(2 * i + 1) shl 8)).toShort() }
+    private fun pcmBytes(s: ShortArray) = ByteArray(s.size * 2) { i ->
+        val v = s[i / 2].toInt()
+        (if (i % 2 == 0) v and 0xFF else (v shr 8) and 0xFF).toByte()
+    }
+
+    @Test fun audioVectors() {
+        val a = v.getJSONObject("audio")
+        a.getJSONArray("adpcm").let { arr -> (0 until arr.length()).forEach { i ->
+            val o = arr.getJSONObject(i)
+            assertContentEquals(hex(o.getString("decoded")), pcmBytes(decodeAdpcm(hex(o.getString("block")))!!), o.getString("note"))
+        } }
+        assertNull(decodeAdpcm(hex("000000")))
+        assertNull(decodeAdpcm(hex("0000590000")))
+        a.getJSONArray("wav").let { arr -> (0 until arr.length()).forEach { i ->
+            val o = arr.getJSONObject(i)
+            assertContentEquals(hex(o.getString("wav")), wavPcm16(pcmShorts(hex(o.getString("pcm")))), o.getString("note"))
+        } }
+        a.getJSONArray("multipart").let { arr -> (0 until arr.length()).forEach { i ->
+            val o = arr.getJSONObject(i)
+            assertContentEquals(hex(o.getString("body")), groqMultipart(hex(o.getString("wav")), o.getString("boundary")), o.getString("note"))
+        } }
+        a.getJSONArray("transcript").let { arr -> (0 until arr.length()).forEach { i ->
+            val o = arr.getJSONObject(i)
+            assertEquals(hexList(o.getJSONArray("records")), transcriptRecords(o.getString("text")).map { it.hex() }, o.getString("note"))
+        } }
+    }
+
+    @Test fun browseStep9RoutesOnlyForDictate() = runBlocking {
+        var seen: ByteArray? = null
+        val p = object : FakePhone(mutableMapOf("groq" to true)) {
+            override suspend fun browseNotes(args: ByteArray): List<ByteArray> {
+                seen = args
+                return listOf(byteArrayOf(0, 0, 0, 0))
+            }
+        }
+        val req = bytes(82, 49, 81, 1, 0x42, 9, 0, 0, 0, 0)
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer("other", req, p)))
+        assertEquals(RpcStatus.OK, status(answer("dictate", req, p)))
+        assertEquals(9, seen?.firstOrNull()?.toInt())
+    }
+
+    @Test fun noteFinishReplaysACommittedResultWithoutAnOpenStream() = runBlocking {
+        val sections = mutableMapOf<String, NoteResult>()
+        val noteMode = v.getJSONObject("audio").getJSONObject("noteMode")
+        val noteId = noteMode.getString("operation")
+        val appendId = "05".repeat(16)
+        fun phone() = object : FakePhone(mutableMapOf("groq" to true)) {
+            override suspend fun startNote(note: String?) =
+                if (note == null) noteId to noteId else appendId to note
+
+            override suspend fun noteResult(operation: String) = sections[operation]
+
+            override suspend fun commitNote(operation: String, note: String, text: String): NoteResult {
+                check(operation !in sections)
+                return NoteResult(note, true, text).also { sections[operation] = it }
+            }
+        }
+        val p = phone()
+        fun message(id: Int, vararg data: Int) = bytes(82, 49, 81, id, 0x42, *data)
+        val block = hex(v.getJSONObject("audio").getJSONArray("adpcm").getJSONObject(0).getString("block"))
+        val start = answer("dictate", hex(noteMode.getString("start")), p)!!.single()
+        assertEquals(noteId, start.drop(7).toByteArray().hex())
+        for (seq in 0 until 35) answer("dictate", message(1, 1, seq, 0) + block, p)
+        val finish = hex(noteMode.getString("finish"))
+        val committed = answer("dictate", finish, p)!!
+        assertEquals(noteMode.getString("pending"), committed.first().drop(7).toByteArray().hex())
+        assertEquals(1, p.wavs.size)
+        val restarted = phone()
+        val replayed = answer("dictate", message(9, 5) + hex(noteId), restarted)!!
+        assertEquals(committed.map { it.drop(4) }, replayed.map { it.drop(4) })
+        assertEquals(0, restarted.wavs.size)
+
+        val appendStart = answer("dictate", message(2, 4, 1) + hex(noteId), restarted)!!.single()
+        assertEquals(appendId, appendStart.drop(7).toByteArray().hex())
+        for (seq in 0 until 35) answer("dictate", message(2, 1, seq, 0) + block, restarted)
+        assertEquals(RpcStatus.OK, status(answer("dictate", message(2, 5) + hex(appendId), restarted)))
+        assertEquals(listOf(noteId, noteId), sections.values.map { it.note })
+        assertEquals(1, restarted.wavs.size)
+    }
+
+    @Test fun audioDispatch() = runBlocking {
+        val p = FakePhone()
+        val block = hex(v.getJSONObject("audio").getJSONArray("adpcm").getJSONObject(0).getString("block"))
+        val pkg = "dictate.app"
+        fun chunk(seq: Int, b: ByteArray, id: Int) =
+            "R1Q".toByteArray() + byteArrayOf(id.toByte(), 0x42, 1, (seq and 0xFF).toByte(), (seq shr 8).toByte()) + b
+        fun start(id: Int, format: Int = 1) = "R1Q".toByteArray() + byteArrayOf(id.toByte(), 0x42, 0, format.toByte())
+        fun finish(id: Int) = "R1Q".toByteArray() + byteArrayOf(id.toByte(), 0x42, 2)
+        fun cancel(id: Int) = "R1Q".toByteArray() + byteArrayOf(id.toByte(), 0x42, 3)
+
+        // a chunk with no open stream is ignored; start asks for groq
+        assertEquals(emptyList(), answer(pkg, chunk(220, block, 2), p))
+        assertEquals(RpcStatus.ASK, status(answer(pkg, start(1), p)))
+        assertEquals(listOf("$pkg groq"), p.asked)
+        p.grants["groq"] = true
+        assertEquals(RpcStatus.OK, status(answer(pkg, start(1), p)))
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer(pkg, start(1, 2), p)), "format 1 only")
+        answer(pkg, start(1), p)
+        assertEquals(emptyList(), answer(pkg, chunk(0, block, 1), p))
+        assertEquals(emptyList(), answer(pkg, chunk(1, block, 9), p), "not the open id")
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer(pkg, chunk(2, hex("0000590000"), 1), p)), "index over 88")
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer(pkg, finish(1), p)), "the bad chunk dropped the stream")
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer(pkg, finish(1), p)), "no stream")
+
+        // under 1 s is refused and dropped
+        answer(pkg, start(3), p)
+        for (i in 0 until 8) assertEquals(emptyList(), answer(pkg, chunk(i, block, 3), p))
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer(pkg, finish(3), p)))
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer(pkg, finish(3), p)))
+
+        // a full stream: 35 blocks of 234 samples = 8190
+        answer(pkg, start(4), p)
+        for (i in 0 until 35) assertEquals(emptyList(), answer(pkg, chunk(i, block, 4), p))
+        val r = answer(pkg, finish(4), p)!!
+        assertEquals(RpcStatus.OK, status(r))
+        assertEquals(transcriptRecords("hello").map { it.hex() }, r.map { it.copyOfRange(7, it.size).hex() })
+        assertEquals(1, p.wavs.size)
+        val decoded = decodeAdpcm(block)!!
+        assertContentEquals(wavPcm16(ShortArray(35 * decoded.size) { decoded[it % decoded.size] }), p.wavs[0], "8 kHz mono WAV")
+        // a repeated finish returns the cached transcript without another upload
+        answer(pkg, finish(4), p)
+        assertEquals(1, p.wavs.size)
+        // a new start drops both the open stream and the cached transcript
+        answer(pkg, start(5), p)
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer(pkg, finish(4), p)))
+
+        // an upload error leaves the stream open for a retry
+        answer(pkg, start(6), p)
+        for (i in 0 until 35) answer(pkg, chunk(i, block, 6), p)
+        p.transcribeError = RpcStatus.UNAVAILABLE
+        assertEquals(RpcStatus.UNAVAILABLE, status(answer(pkg, finish(6), p)))
+        p.transcribeError = null
+        assertEquals(RpcStatus.OK, status(answer(pkg, finish(6), p)))
+        assertEquals(3, p.wavs.size)
+
+        // transcript records; caps lists audio while groq is granted
+        p.transcript = "one two"
+        answer(pkg, start(7), p)
+        for (i in 0 until 35) answer(pkg, chunk(i, block, 7), p)
+        val r7 = answer(pkg, finish(7), p)!!
+        assertEquals(transcriptRecords("one two").map { it.hex() }, r7.map { it.copyOfRange(7, it.size).hex() })
+        assertEquals(
+            replies(1, RpcStatus.OK, listOf((listOf(Method.AUDIO) + Method.FREE).map { it.toByte() }.toByteArray())).single().hex(),
+            answer(pkg, "R1Q".toByteArray() + byteArrayOf(1, 0x01), p)!!.single().hex(),
+        )
+
+        // cancel clears the open stream and cached transcript
+        answer(pkg, start(8), p)
+        assertEquals(RpcStatus.OK, status(answer(pkg, cancel(8), p)))
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer(pkg, finish(8), p)))
+        assertEquals(emptyList(), answer(pkg, chunk(0, block, 8), p), "cancelled: ignored")
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer(pkg, "R1Q".toByteArray() + byteArrayOf(8, 0x42, 3, 0), p)), "cancel takes no args")
+
+        // a denied grant says so on start
+        p.grants["groq"] = false
+        assertEquals(RpcStatus.DENIED, status(answer(pkg, start(10), p)))
+        p.grants.remove("groq")
+        assertEquals(RpcStatus.ASK, status(answer(pkg, start(11), p)))
+
+        // 60 s is the cap: 2052 blocks of 234 samples is 480168
+        p.grants["groq"] = true
+        answer(pkg, start(9), p)
+        for (i in 0 until 2051) assertEquals(emptyList(), answer(pkg, chunk(i % 65536, block, 9), p))
+        assertEquals(RpcStatus.TOO_LARGE, status(answer(pkg, chunk(2051, block, 9), p)))
+        assertEquals(RpcStatus.BAD_REQUEST, status(answer(pkg, finish(9), p)), "dropped after TOO_LARGE")
     }
 
     @Test fun storageVectors() = runBlocking {

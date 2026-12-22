@@ -16,6 +16,8 @@ public enum RPCMethod {
     public static let reminders: UInt8 = 0x11, reminderDone: UInt8 = 0x12, reminderLists: UInt8 = 0x13
     public static let caps: UInt8 = 0x01, calendar: UInt8 = 0x10, location: UInt8 = 0x20, weather: UInt8 = 0x30
     public static let http: UInt8 = 0x40, httpRequest: UInt8 = 0x41, notifications: UInt8 = 0x50
+    /// Speech to text through the phone's Groq upload (docs/miniapp-rpc.md, `audio.transcribe`): a stream of chunks.
+    public static let audio: UInt8 = 0x42
     public static let storageGet: UInt8 = 0x60, storagePut: UInt8 = 0x61, storageDelete: UInt8 = 0x62
     public static let battery: UInt8 = 0x70, notify: UInt8 = 0x51
     public static let media: UInt8 = 0x80, mediaControl: UInt8 = 0x81
@@ -31,6 +33,9 @@ public enum RPCMethod {
 /// What the phone keeps between requests: the parts of a request not joined yet, and each package's store.
 @MainActor public final class RPCState {
     public let parts = RequestParts()
+    public let audio = AudioStreams()
+    fileprivate var noteStreams: [String: (id: UInt8, operation: Data, note: Data)] = [:]
+    fileprivate var finishingNotes: Set<Data> = []
     public let storage: KeyValueStore
     public var now: () -> Date = { .now }
     private var notified: [String: Date] = [:]
@@ -463,6 +468,12 @@ public func notificationRecord(_ n: PhoneNotification, show: Bool) -> Data {
     func weather() async throws -> (now: WeatherNow, hours: WeatherHours?, days: [WeatherDay])
     /// http.get and http.request, with the user's headers and the cookie jar of (package, host).
     func http(_ call: HTTPCall, package: String) async throws -> (code: Int, body: Data)
+    /// audio.transcribe's `finish`: uploads the WAV to Groq with the package's key; DENIED without one.
+    func transcribe(_ package: String, wav: Data) async throws -> String
+    func browseNotes(_ args: Data) async throws -> [Data]
+    func startNote(_ note: Data?) async throws -> (operation: Data, note: Data)
+    func noteResult(_ operation: Data) async throws -> NoteResult?
+    func commitNote(_ operation: Data, note: Data, text: String) async throws -> NoteResult
     /// Parts, stores: one per phone.
     var state: RPCState { get }
     func notifications(limit: Int) async throws -> [PhoneNotification]
@@ -504,6 +515,29 @@ public extension RPCHost {
         throw RPCStatus.unavailable
     }
     func homeRun(_ id: UInt16, package: String) async throws -> HomeState { throw RPCStatus.unavailable }
+}
+
+public struct NoteResult: Sendable {
+    public let note: Data
+    public let pending: Bool
+    public let text: String
+
+    public init(note: Data, pending: Bool, text: String) {
+        self.note = note
+        self.pending = pending
+        self.text = text
+    }
+
+    var records: [Data] {
+        [Data([pending ? 1 : 0]) + note] + transcriptRecords(text, maxRecords: transcriptMaxRecords - 1)
+    }
+}
+
+public extension RPCHost {
+    func browseNotes(_ args: Data) async throws -> [Data] { throw RPCStatus.badRequest }
+    func startNote(_ note: Data?) async throws -> (operation: Data, note: Data) { throw RPCStatus.badRequest }
+    func noteResult(_ operation: Data) async throws -> NoteResult? { nil }
+    func commitNote(_ operation: Data, note: Data, text: String) async throws -> NoteResult { throw RPCStatus.unavailable }
 }
 
 /// The reply messages to one message from the app in `package`'s slot; nil when it is not a request.
@@ -557,6 +591,7 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         if on("home") {
             ids += [RPCMethod.homeRooms, RPCMethod.homeControls, RPCMethod.homeScenes, RPCMethod.homeSet, RPCMethod.homeScene]
         }
+        if on("groq") { ids.append(RPCMethod.audio) }
         ids += RPCMethod.free
         return ids.isEmpty ? [] : [Data(ids)]
     case RPCMethod.calendar:
@@ -609,6 +644,94 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         try permit("http:\(call.host)")
         let r = try await host.http(call, package: package)
         return try httpRecords(code: r.code, body: r.body)
+    case RPCMethod.audio:
+        let audio = host.state.audio
+        guard let step = a.first else { throw RPCStatus.badRequest }
+        switch step {
+        case 6, 7, 8, 9:
+            guard package == "dictate" else { throw RPCStatus.badRequest }
+            try permit("groq")
+            return try await host.browseNotes(args)
+        case 4:
+            guard package == "dictate", a.count == 2 || a.count == 18, a[1] == 1 else { throw RPCStatus.badRequest }
+            try permit("groq")
+            let stream = try await host.startNote(a.count == 18 ? Data(a.dropFirst(2)) : nil)
+            host.state.noteStreams[package] = (id, stream.operation, stream.note)
+            audio.start(package, id: id)
+            return [stream.operation]
+        case 0:
+            guard a.count == 2, a[1] == 1 else { throw RPCStatus.badRequest }
+            try permit("groq")
+            host.state.noteStreams.removeValue(forKey: package)
+            audio.start(package, id: id)
+            return []
+        case 1:
+            // chunks get no reply; one for a stream that is not open with this id is ignored
+            guard audio.isOpen(package, id: id) else { return nil }
+            guard a.count >= 4 else {
+                audio.drop(package, id: id)
+                throw RPCStatus.badRequest
+            }
+            let seq = UInt16(a[1]) | UInt16(a[2]) << 8
+            try audio.chunk(package, id: id, seq: seq, block: Data(a[3...]))
+            return nil
+        case 2, 5:
+            guard step == 2 ? a.count == 1 : (package == "dictate" && a.count == 17) else { throw RPCStatus.badRequest }
+            try permit("groq")
+            let operation = step == 5 ? Data(a.dropFirst()) : nil
+            if let operation {
+                guard host.state.finishingNotes.insert(operation).inserted else { throw RPCStatus.unavailable }
+            }
+            defer { if let operation { host.state.finishingNotes.remove(operation) } }
+            let note: Data?
+            let audioID: UInt8
+            if let operation {
+                if let result = try await host.noteResult(operation) { return result.records }
+                guard let stream = host.state.noteStreams[package],
+                      stream.operation == operation else { throw RPCStatus.badRequest }
+                note = stream.note
+                audioID = stream.id
+                if let records = audio.cached(package, id: audioID) { return records }
+            } else {
+                guard host.state.noteStreams[package]?.id != id else { throw RPCStatus.badRequest }
+                if let records = audio.cached(package, id: id) { return records }
+                note = nil
+                audioID = id
+            }
+            guard let open = audio.pending(package, id: audioID) else { throw RPCStatus.badRequest }
+            guard open.samples >= audioSamplesMin else {
+                audio.drop(package, id: audioID)
+                throw RPCStatus.badRequest
+            }
+            var samples: [Int16] = []
+            samples.reserveCapacity(open.samples)
+            for block in open.blocks {
+                guard let decoded = decodeADPCM(block) else {
+                    audio.drop(package, id: audioID)
+                    throw RPCStatus.badRequest
+                }
+                samples.append(contentsOf: decoded)
+            }
+            let text = try await host.transcribe(package, wav: wavPCM16(samples))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let records: [Data]
+            if let operation, let note, !text.isEmpty {
+                records = try await host.commitNote(operation, note: note, text: text).records
+            } else {
+                records = transcriptRecords(text)
+            }
+            if operation == nil || host.state.noteStreams[package]?.operation == operation {
+                audio.finish(package, id: audioID, records: records)
+            }
+            return records
+        case 3:
+            guard a.count == 1 else { throw RPCStatus.badRequest }
+            host.state.noteStreams.removeValue(forKey: package)
+            audio.cancel(package)
+            return []
+        default:
+            throw RPCStatus.badRequest
+        }
     case RPCMethod.storageGet:
         let key = try storageKey(args)
         host.state.storage.noteRead(package, key)
