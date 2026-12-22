@@ -64,7 +64,7 @@
 
     <string name="downloading_update">Скачивается %1$s…</string>
     <string name="update_to">Обновить до %1$s</string>
-    <string name="watch_footer">Держите часы подключёнными в Nothing X. Приложение только читает с них данные.</string>
+    <string name="watch_footer">Держите часы подключёнными в Nothing X.</string>
     <string name="faces_read_failed">Не удалось прочитать циферблаты на часах: %1$s</string>
     <string name="faces_change_failed">Не удалось изменить циферблаты на часах: %1$s</string>
     <string name="delete_face_title">Удалить %1$s?</string>

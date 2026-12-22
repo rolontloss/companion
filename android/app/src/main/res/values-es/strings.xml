@@ -64,7 +64,7 @@
 
     <string name="downloading_update">Descargando %1$s…</string>
     <string name="update_to">Actualizar a %1$s</string>
-    <string name="watch_footer">Mantén el reloj conectado en Nothing X. La app solo lee datos de él.</string>
+    <string name="watch_footer">Mantén el reloj conectado en Nothing X.</string>
     <string name="faces_read_failed">No se pudieron leer las esferas del reloj: %1$s</string>
     <string name="faces_change_failed">No se pudieron cambiar las esferas del reloj: %1$s</string>
     <string name="delete_face_title">¿Eliminar %1$s?</string>

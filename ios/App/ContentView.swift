@@ -151,7 +151,7 @@ struct ContentView: View {
                         // a smaller top than the row's own 11
                         .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 11, trailing: 20))
                 } footer: {
-                    Text("Keep the watch connected in Nothing X. The app only reads from it.")
+                    Text("Keep the watch connected in Nothing X.")
                 }
                 // faces and firmware are the watch's: only while it is connected; figOS has faces of its own
                 if case .checked(let state) = watch.phase {

@@ -4284,30 +4284,30 @@
         }
       }
     },
-    "Keep the watch connected in Nothing X. The app only reads from it." : {
+    "Keep the watch connected in Nothing X." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Держите часы подключёнными в Nothing X. Приложение только читает с них."
+            "value" : "Держите часы подключёнными в Nothing X."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Тримайте годинник підключеним у Nothing X. Застосунок лише читає з нього."
+            "value" : "Тримайте годинник підключеним у Nothing X."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mantén el reloj conectado en Nothing X. La app solo lee de él."
+            "value" : "Mantén el reloj conectado en Nothing X."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "घड़ी को Nothing X में कनेक्ट रखें। यह ऐप सिर्फ़ उससे पढ़ता है।"
+            "value" : "घड़ी को Nothing X में कनेक्ट रखें।"
           }
         }
       }

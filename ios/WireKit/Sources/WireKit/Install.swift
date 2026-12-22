@@ -50,7 +50,7 @@ public struct PackageHeader: Equatable, Sendable {
     }
 }
 
-public enum InstallError: Error, Equatable {
+public enum InstallError: LocalizedError, Equatable {
     case busy, notAPackage
     /// Every one of the watch's `slots` app slots holds another app.
     case noFreeSlot(slots: Int)
@@ -61,6 +61,31 @@ public enum InstallError: Error, Equatable {
     case needsFigos
     /// A native app or loader (kind 0, 1) for a watch that runs figOS: it takes figOS apps only.
     case figosOnly
+
+    public var errorDescription: String? {
+        switch self {
+        case .busy: String(localized: "The watch is busy with an app. Go back to the watch face, then try again.")
+        case .notAPackage: String(localized: "That file isn't a watch app.")
+        case .noFreeSlot(let slots): String(localized: "All \(slots) app slots on the watch are taken. Delete an app you don't use, then try again.")
+        case .refused(let code): refusedMessage(code)
+        case .wrongModel: String(localized: "This is made for another watch model and can't run on this one.")
+        case .needsFigos: String(localized: "This app needs the figOS firmware on the watch.")
+        case .figosOnly: String(localized: "This watch runs figOS, which takes figOS apps only.")
+        }
+    }
+}
+
+/// What a stub status (`Status`) other than OK means to the owner.
+func refusedMessage(_ code: UInt8) -> String {
+    switch Status(rawValue: code) {
+    case .busy?: String(localized: "The watch is busy with an app. Go back to the watch face, then try again.")
+    case .io?: String(localized: "The watch couldn't write to its storage. Restart the watch, then try again.")
+    case .crc?, .sequence?: String(localized: "The data arrived damaged. Keep the watch next to the phone, then try again.")
+    case .full?: String(localized: "The watch's storage is full. Delete an app you don't use, then try again.")
+    case .noApp?: String(localized: "The app isn't open on the watch.")
+    case .paused?: String(localized: "The app on the watch is paused. Open it again, then try again.")
+    default: String(localized: "The watch refused it (code \(code)). Try again; if it keeps happening, restart the watch.")
+    }
 }
 
 /// The first stub that takes a package's widget icon trailer ("WP2W", cmf-watch-sdk docs/app-icons.md).

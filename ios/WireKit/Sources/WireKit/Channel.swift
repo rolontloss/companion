@@ -4,11 +4,21 @@ import Network
 // App-level messages to the running watch app: over BLE with key K (KSession) or to the host simulator over TCP
 // (SimChannel, `scripts/sim <app> --tcp PORT`).
 
-public enum WireError: Error, Equatable {
+public enum WireError: LocalizedError, Equatable {
+    /// What was waited for, for the log (DevLog); the owner reads `errorDescription`.
     case timeout(String)
     case noApp
     case refused(UInt8)
     case closed
+
+    public var errorDescription: String? {
+        switch self {
+        case .timeout: String(localized: "The watch didn't answer in time. Keep it next to the phone and connected in Nothing X, then try again.")
+        case .noApp: String(localized: "The app isn't open on the watch.")
+        case .refused(let code): refusedMessage(code)
+        case .closed: String(localized: "The connection to the watch closed. Try again.")
+        }
+    }
 }
 
 public protocol Channel: AnyObject, Sendable {
