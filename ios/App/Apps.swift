@@ -1082,10 +1082,22 @@ struct AppView: View {
                 }
             }
             let jobs = Jobs.shared.of(name)
-            if !jobs.isEmpty {
+            let card = name == weatherPackage ? Jobs.shared.outcome(name, "card") : nil
+            if !jobs.isEmpty || card != nil {
                 Section {
                     ForEach(jobs, id: \.id) { j in
-                        Toggle(Jobs.label(j), isOn: Binding(get: { j.on }, set: { Jobs.shared.setOn(name, j.id, $0) }))
+                        Toggle(isOn: Binding(get: { j.on }, set: { Jobs.shared.setOn(name, j.id, $0) })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(Jobs.label(j))
+                                Text(Jobs.shared.status(name, j)).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if let card {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Widget card, every hour")
+                            Text(Jobs.line(card)).font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 } header: {
                     Text("Background refresh")
