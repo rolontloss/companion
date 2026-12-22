@@ -35,6 +35,7 @@ actor KLock {
     private var task: Task<Void, Never>?
     private var holds = WatchHolds()
     private var link: BLELink?
+    /// The open K session while the link is up: Navigation and Ringtone send on it.
     private var session: KSession?
     private var telling: Task<Void, Never>?
     /// slot → package name, from INFO
@@ -247,25 +248,55 @@ actor KLock {
         }
     }
 
-    /// App messages to the running watch app `package` (Ringtone's switch-off). Dropped while the link is down or
-    /// that app isn't on the watch.
-    func sendToApp(_ package: String, _ messages: [Data]) async {
-        guard let session, apps.values.contains(package), !messages.isEmpty else { return }
-        do {
-            try await KLock.shared.run {
-                for m in messages { try await session.send(m) }
-            }
-        } catch {
-            DevLog.shared.log("\(package): send failed: \(error)")
-        }
-    }
-
     /// Lines for the watch's debug shell (Ringtone's switch), one at a time; no reply is read.
     func shell(_ lines: [String]) async throws {
         guard let link else { throw Ringtone.Failure(message: String(localized: "The watch isn't connected. Keep it next to the phone, then try again.")) }
         for line in lines {
             try await link.write(Uuid.shellWrite, Data((line + "\r\n").utf8))
             try await Task.sleep(for: .milliseconds(300))
+        }
+    }
+
+    /// What came of a send to a watch app.
+    enum Delivery: Equatable {
+        case sent
+        /// no K session: the watch is out of reach or the companion's link is down
+        case noWatch
+        /// the watch's app list has no such app
+        case notInstalled
+        /// the watch answered that the app isn't the one open
+        case notOpen
+        /// the app is paused (a call or an alert covers it) or its inbox stayed full for 10 s
+        case busy
+        case failed
+    }
+
+    /// The watch is connected (a K session is open).
+    var connected: Bool { session != nil }
+
+    /// Whether `package` is on the watch; nil before the app list was read.
+    func installed(_ package: String) -> Bool? {
+        apps.isEmpty ? nil : apps.values.contains(package)
+    }
+
+    /// App messages to the running watch app `package` (Navigation's turns to Vela Nav, Ringtone's switch-off).
+    @discardableResult
+    func sendToApp(_ package: String, _ messages: [Data]) async -> Delivery {
+        guard let session else { return .noWatch }
+        guard let slot = apps.first(where: { $0.value == package })?.key else { return .notInstalled }
+        do {
+            // to that app's slot only: another app open on the watch answers NO_APP instead of getting them
+            try await KLock.shared.run {
+                for m in messages { try await session.send(m, slot: UInt8(slot)) }
+            }
+            return .sent
+        } catch WireError.noApp {
+            return .notOpen
+        } catch WireError.refused {
+            return .busy
+        } catch {
+            DevLog.shared.log("\(package): send failed: \(error)")
+            return .failed
         }
     }
 
@@ -281,6 +312,14 @@ actor KLock {
             if apps[slot] == Ringtone.package, let header = ringtoneHeader, header.slot == slot {
                 RingtoneModel.shared.received(message, app: header.header, stub: stub)
             }
+            return
+        }
+        // Vela Nav's own protocol: its asks go to Navigation
+        if message.starts(with: Data("n1".utf8)) {
+            if apps[slot] == nil, let state = try? await KLock.shared.run({ try await readLoader(session) }) {
+                apps = state.apps.mapValues(\.name)
+            }
+            if apps[slot] == Navigator.package { Navigator.shared.receive(message) }
             return
         }
         guard message.starts(with: rpcPrefix) else { return }
@@ -321,7 +360,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
-        let package = r.notification.request.content.userInfo["package"] as? String
+        let info = r.notification.request.content.userInfo
+        if let kind = info["nav.start"] as? String {
+            await MainActor.run { Navigator.shared.startFromNotification(kind) }
+            return
+        }
+        let package = info["package"] as? String
         await MainActor.run { Permissions.shared.open = package }
     }
 
