@@ -25,6 +25,8 @@ object Vectors {
     val rescue: JSONObject by lazy { load("rescue-vectors.json") }
     /** Made by tools/card-vectors.py with the SDK's wp2apps.cards. */
     val cards: JSONObject by lazy { load("card-vectors.json") }
+    /** Made by tools/notification-icons-vectors.py straight from the wire spec: fnv1a32 and a 4-icon pack. */
+    val notificationIcons: JSONObject by lazy { load("notification-icons-vectors.json") }
 
     val pkg get() = k.getJSONObject("package")
     /** INFO's reply for a slot holding the vector package, without the status byte. */
