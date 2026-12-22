@@ -37,7 +37,7 @@ object Cmd {
     /** DATA on a Watch 3 Pro stub: its stock firmware handles 0x90A2 itself (Do Not Disturb sync). */
     const val DATA_WP3 = 0x90A9
     /** The notification apps the stub has seen, one per request (stub 31, NotificationIcons.kt). */
-    const val SEEN = 0x90A9
+    const val SEEN = 0x90AA
     const val EVENT = 0xB0A6
 }
 
