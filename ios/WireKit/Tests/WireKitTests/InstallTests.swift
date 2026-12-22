@@ -266,3 +266,17 @@ func loaderPackage(model: UInt8) -> Data {
     #expect(packageDevices(header + icon + Data("WP2F".utf8) + Data([0, 1, 0, 0])) == ["watch_pro_2"])
     #expect(packageDevices(header + icon) == all)
 }
+
+/// A drag in the searched Installed list keeps every app the search hides (apps tab, onMove).
+@Test func reorderWhileSearchingKeepsTheHiddenApps() {
+    let all = ["weather", "accent", "ringtone", "wallet", "calendar"]
+    // the search shows accent and wallet; wallet is dragged above accent
+    #expect(reorder(all, shown: ["accent", "wallet"], from: IndexSet(integer: 1), to: 0)
+            == ["weather", "wallet", "ringtone", "accent", "calendar"])
+    // without a search it is a plain move
+    #expect(reorder(all, shown: all, from: IndexSet(integer: 4), to: 0)
+            == ["calendar", "weather", "accent", "ringtone", "wallet"])
+    // an installed app the saved order doesn't name yet joins it
+    #expect(reorder(["weather"], shown: ["weather", "new"], from: IndexSet(integer: 1), to: 0) == ["new", "weather"])
+    #expect(reorder(all, shown: ["accent"], from: IndexSet(integer: 0), to: 1) == all)
+}

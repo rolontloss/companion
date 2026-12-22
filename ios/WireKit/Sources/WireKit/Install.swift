@@ -188,6 +188,22 @@ public func orderCapacity(_ package: Data) -> Int {
     return orderTables(p).first.map { orderFields(p, at: $0 + 8) } ?? 16
 }
 
+/// The whole order after a drag in a list that shows only some of it (a search): the shown names move among the
+/// places they hold, every other name keeps its place. `from` and `to` are the list's own offsets (`onMove`).
+public func reorder(_ all: [String], shown: [String], from: IndexSet, to: Int) -> [String] {
+    // as SwiftUI's move(fromOffsets:toOffset:), which WireKit doesn't link
+    var moved = shown.enumerated().filter { !from.contains($0.offset) }.map(\.element)
+    moved.insert(contentsOf: from.map { shown[$0] }, at: to - from.count(in: 0..<to))
+    let shownSet = Set(shown)
+    // names shown but not in the order yet go after it, in the order shown
+    var order = all + shown.filter { !all.contains($0) }
+    var next = moved.makeIterator()
+    for i in order.indices where shownSet.contains(order[i]) {
+        order[i] = next.next()!
+    }
+    return order
+}
+
 /// The loader package with the Apps menu order `names` (package names, first row first) in its WP2ORDER table,
 /// re-signed: the image CRC at 0x30, then the header CRC at 0x34. Install it to slot 0xFF like any loader.
 public func setOrder(_ package: Data, names: [String]) throws -> Data {
