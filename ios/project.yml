@@ -30,6 +30,16 @@ targets:
       - package: WireKit
       - package: MarkdownUI
       - package: Aptabase
+    # A store app the phone builds its own package from (Ringtone) can ride in the build until the store has it: put
+    # its .wp2app in ios/Bundled (git-ignored). Nothing there, nothing copied.
+    postCompileScripts:
+      - name: Bundled watch apps
+        basedOnDependencyAnalysis: false
+        script: |
+          for package in "$SRCROOT/Bundled/"*.wp2app; do
+            [ -f "$package" ] && cp "$package" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+          done
+          exit 0
     # WeatherKit for the miniapp weather service: the capability is also enabled for the App ID in Apple Developer
     entitlements:
       path: App/FMCCompanion.entitlements

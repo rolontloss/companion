@@ -289,3 +289,25 @@ yet.
 
 So the phone side stays a small set of native services. A new capability is a new method in miniapp-rpc.md, not code
 loaded at runtime. Anyone who needs something much bigger can build their own companion on the same wire protocol.
+
+## Ringtone
+
+Watch, Ringtone (iOS, Watch 3 Pro only) sets the watch's call ring to a part of a video or a sound file. WireKit
+`Ringtone` reads the file's sound at 16 kHz mono, cuts 1 to 10 s, makes it as loud as it goes, and encodes AAC-LC in
+ADTS frames at about 24 kbit/s, the form of the watch's own sounds. It then stores it as the watch does (`.act`: two
+mark bytes, each byte pair swapped and XORed) and writes it into the store's Ringtone app (fmctools/apps,
+`apps/ringtone`) behind its `RINGTONE` mark: length, CRC, sound, then the package's image and header CRCs again.
+Listen plays the converted AAC, so the owner hears the lower quality first. Put It on the Watch installs that package
+as any store app goes, so the 16 or 24 slots and Busy work as they do for the Store.
+
+Opened on the watch, the app copies the ten other sounds from `/NAND:K/` to `/NAND:/tone_*`, saves the ringtone as
+`tone_ring1.act`, reads every copy back, and only then points the sound manager at that folder. That is one word
+in RAM (firmware 1.0.1.77), so a restart brings the watch's own ring back. The app sends `r1`, on (1) or not (0), and
+the sound's CRC: `RPCListener` hands it to `RingtoneModel`, which counts it as on only for the sound this phone sent
+last. While it is on, every connect writes `Ringtone.switchCommands(own: true)` to the watch's debug shell, provided
+the watch is a Watch 3 Pro with the patched firmware and the app is still on it. Use the Watch's Own Ring writes
+`switchCommands(own: false)`. The shell gives no reply to these over Bluetooth, so the phone can't read them back.
+
+Until the store has the Ringtone app, a build can carry its package: put `ringtone.wp2app` (an apps build against the
+stub-24 SDK) in `ios/Bundled/`, which git ignores, and the "Bundled watch apps" build phase copies it into the app. The
+store's package wins once there is one. Android doesn't have Ringtone yet.

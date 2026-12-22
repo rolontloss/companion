@@ -42,6 +42,8 @@ actor KLock {
     /// The stub's release, from the same read: PUSH needs 8, Weather's card 9.
     private var stub: UInt32 = 1
     private var model = modelWp2
+    /// The Ringtone watch app's slot and header: its CRC tells which sound its reports are about.
+    private var ringtoneHeader: (slot: Int, header: PackageHeader)?
 
     /// Nothing while an install, a face or a firmware update has the watch (`stop`), whoever asks.
     func start() {
@@ -72,8 +74,11 @@ actor KLock {
     func update(_ state: LoaderState?) {
         guard let state, !state.figos else { return }
         apps = state.apps.mapValues(\.name)
+        ringtoneHeader = state.apps.first { $0.value.name == Ringtone.package }.map { ($0.key, $0.value) }
         (stub, model) = (state.stub.version, state.stub.model)
         if task == nil { start() }
+        // an app deleted while it rang with the owner's sound: switch the watch back
+        Task { await RingtoneModel.shared.connected(state, restarted: false) { try await self.shell($0) } }
     }
 
     /// true: stock firmware, nothing to listen to.
@@ -99,10 +104,13 @@ actor KLock {
                 return true
             }
             apps = state.apps.mapValues(\.name)
+            ringtoneHeader = state.apps.first { $0.value.name == Ringtone.package }.map { ($0.key, $0.value) }
             (stub, model) = (state.stub.version, state.stub.model)
             if self.link === link { self.session = session }
             // the watch is back (a restart, a reconnect): the Watch tab and Firmware page read it again
             WatchModel.shared.linkCameBack()
+            // a restart put the watch's own ring back
+            await RingtoneModel.shared.connected(state, restarted: true) { try await self.shell($0) }
             _ = try await KLock.shared.run { try await session.ping() } // registers: the stub sends us EVENTs
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             DevLog.shared.log("listening")
@@ -213,7 +221,42 @@ actor KLock {
         }
     }
 
+    /// App messages to the running watch app `package` (Ringtone's switch-off). Dropped while the link is down or
+    /// that app isn't on the watch.
+    func sendToApp(_ package: String, _ messages: [Data]) async {
+        guard let session, apps.values.contains(package), !messages.isEmpty else { return }
+        do {
+            try await KLock.shared.run {
+                for m in messages { try await session.send(m) }
+            }
+        } catch {
+            DevLog.shared.log("\(package): send failed: \(error)")
+        }
+    }
+
+    /// Lines for the watch's debug shell (Ringtone's switch), one at a time; no reply is read.
+    func shell(_ lines: [String]) async throws {
+        guard let link else { throw Ringtone.Failure(message: String(localized: "The watch isn't connected. Keep it next to the phone, then try again.")) }
+        for line in lines {
+            try await link.write(Uuid.shellWrite, Data((line + "\r\n").utf8))
+            try await Task.sleep(for: .milliseconds(300))
+        }
+    }
+
     private func handle(_ message: Data, slot: Int, _ session: KSession) async {
+        // the Ringtone watch app's word on its copies and whether the watch rings with the owner's sound; the
+        // package it came from (its header CRC) says which sound that is
+        if message.starts(with: Data("r2".utf8)) {
+            if ringtoneHeader?.slot != slot || apps[slot] != Ringtone.package,
+               let state = try? await KLock.shared.run({ try await readLoader(session) }) {
+                apps = state.apps.mapValues(\.name)
+                ringtoneHeader = state.apps.first { $0.value.name == Ringtone.package }.map { ($0.key, $0.value) }
+            }
+            if apps[slot] == Ringtone.package, let header = ringtoneHeader, header.slot == slot {
+                RingtoneModel.shared.received(message, app: header.header, stub: stub)
+            }
+            return
+        }
         guard message.starts(with: rpcPrefix) else { return }
         // the ~10 s a BLE wake gives, kept until the reply is out
         let bg = UIApplication.shared.beginBackgroundTask(withName: "rpc")
