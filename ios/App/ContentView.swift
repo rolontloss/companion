@@ -133,7 +133,7 @@ struct ContentView: View {
     /// One path for every page the Watch tab pushes: links by value only, mixed link styles push twice.
     @State private var path: [Route] = Self.launchPath
 
-    enum Route: Hashable { case widgets, firmware, ringtone, rescue, developer, wakeProbe, signIn }
+    enum Route: Hashable { case widgets, firmware, ringtone, notificationIcons, rescue, developer, wakeProbe, signIn }
 
     // DEBUG screenshots: `-widgets <device>` opens Widgets, `-signin` Sign in, `-firmware <state>` Firmware
     private static var launchPath: [Route] {
@@ -202,6 +202,15 @@ struct ContentView: View {
                             }
                         }
                         .disabled(ringtoneUnavailable != nil)
+                        // a Watch 3 Pro's app icons on its notifications (NotificationIconsView)
+                        if watch.device == "watch_3_pro" {
+                            NavigationLink(value: Route.notificationIcons) {
+                                HStack(spacing: 12) {
+                                    SettingsIcon(symbol: "app.badge.fill", color: .purple)
+                                    Text("Notification Icons")
+                                }
+                            }
+                        }
                     }
                     // the app's own page in Settings has the per-app Language picker
                     Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
@@ -266,6 +275,7 @@ struct ContentView: View {
                 case .widgets: WidgetsView()
                 case .firmware: FirmwareView()
                 case .ringtone: RingtoneView()
+                case .notificationIcons: NotificationIconsView()
                 case .rescue: RescueView()
                 case .developer: DeveloperView()
                 case .wakeProbe:
