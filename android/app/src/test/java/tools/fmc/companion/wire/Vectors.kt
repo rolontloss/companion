@@ -27,6 +27,8 @@ object Vectors {
     val cards: JSONObject by lazy { load("card-vectors.json") }
     /** Hand-written: a055 off real watches, and what it means. */
     val dialLists: JSONObject by lazy { load("dial-list-vectors.json") }
+    /** Made by tools/notification-icons-vectors.py straight from the wire spec: fnv1a32 and a 4-icon pack. */
+    val notificationIcons: JSONObject by lazy { load("notification-icons-vectors.json") }
 
     val pkg get() = k.getJSONObject("package")
     /** INFO's reply for a slot holding the vector package, without the status byte. */
