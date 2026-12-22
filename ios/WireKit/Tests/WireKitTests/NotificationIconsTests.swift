@@ -116,7 +116,7 @@ private func solid(_ id: String, _ name: String = "x", pixel: UInt16 = 0) -> Ico
     #expect([d.le(UInt16.self, at: 0), d.le(UInt16.self, at: 2), d.le(UInt16.self, at: 4)] == [0, IconPack.rgb565(128, 128, 128), 0x001F])
 }
 
-/// SEEN scripted: the stub's list, or BadRequest as a stub before 31 answers.
+/// SEEN scripted: the stub's list, or BadRequest as a stub before 39 answers.
 final class FakeSeen: Requester, @unchecked Sendable {
     var ids: [String] = []
     var old = false
@@ -150,7 +150,7 @@ final class FakeSeen: Requester, @unchecked Sendable {
 
 @Test func iconPackGoesToItsSlot() async throws {
     let f = FakeInstaller()
-    f.stub = Data([0, 31, 0, 0, 0, 4, modelWp3])
+    f.stub = Data([0, 39, 0, 0, 0, 4, modelWp3])
     let pack = try IconPack.build([solid("a.one"), solid("b.two")])
     nonisolated(unsafe) var seen: [Double] = []
     try await installIconPack(f, pack: pack) { seen.append($0) }

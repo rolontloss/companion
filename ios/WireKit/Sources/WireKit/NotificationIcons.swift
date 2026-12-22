@@ -1,6 +1,6 @@
 import Foundation
 
-// Notification icons on a Watch 3 Pro (stub 31): the stub keeps the ids of the apps whose notifications it has shown
+// Notification icons on a Watch 3 Pro (stub 39): the stub keeps the ids of the apps whose notifications it has shown
 // (ANCS AppIdentifier, the iPhone app's bundle id) and asks the phone for nothing else. The phone reads that list with
 // SEEN and installs an icon pack ("WPIC") to the stub's own slot 0xF9 with BEGIN/DATA/END, the same CRC and chunks as
 // an app package but without the package header. The ids are personal data: they stay on the phone and the watch.
@@ -9,7 +9,7 @@ import Foundation
 public let iconSlot = 0xF9
 
 /// The first stub that answers SEEN and takes an icon pack.
-public let notificationIconsStub: UInt32 = 31
+public let notificationIconsStub: UInt32 = 39
 
 /// The app ids the watch has seen notifications from, in the stub's order (at most 128). An older stub answers
 /// SEEN with BadRequest: `InstallError.refused(Status.badRequest.rawValue)`.

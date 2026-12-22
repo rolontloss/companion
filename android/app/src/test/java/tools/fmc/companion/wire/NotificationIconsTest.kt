@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** SEEN scripted: the stub's list, or BadRequest as a stub before 31 answers. */
+/** SEEN scripted: the stub's list, or BadRequest as a stub before 39 answers. */
 class FakeSeen : Requester {
     var ids = listOf<String>()
     var old = false
@@ -114,7 +114,7 @@ class NotificationIconsTest {
     }
 
     @Test fun iconPackGoesToItsSlot() = runBlocking {
-        val f = FakeInstaller().apply { stub = bytes(0, 31, 0, 0, 0, 4, MODEL_WP3) }
+        val f = FakeInstaller().apply { stub = bytes(0, 39, 0, 0, 0, 4, MODEL_WP3) }
         val pack = IconPack.build(listOf(solid("a.one"), solid("b.two")))
         val seen = mutableListOf<Double>()
         installIconPack(f, pack) { seen += it }

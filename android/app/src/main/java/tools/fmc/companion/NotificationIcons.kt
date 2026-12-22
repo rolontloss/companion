@@ -53,7 +53,7 @@ import tools.fmc.companion.wire.installIconPack
 import tools.fmc.companion.wire.removeIconPack
 import tools.fmc.companion.wire.seenApps
 
-// App icons on a Watch 3 Pro's notifications (wire/NotificationIcons.kt, stub 31). The watch keeps the package names
+// App icons on a Watch 3 Pro's notifications (wire/NotificationIcons.kt, stub 39). The watch keeps the package names
 // of the apps it has shown notifications from; the phone reads them, takes each app's icon and name from the
 // PackageManager and sends them as one icon pack. The names are personal data: never logged, never sent elsewhere.
 

@@ -1,6 +1,6 @@
 package tools.fmc.companion.wire
 
-// Notification icons on a Watch 3 Pro (stub 31): the stub keeps the ids of the apps whose notifications it has shown
+// Notification icons on a Watch 3 Pro (stub 39): the stub keeps the ids of the apps whose notifications it has shown
 // and the phone reads that list with SEEN, then installs an icon pack ("WPIC") to the stub's own slot 0xF9 with
 // BEGIN/DATA/END, the same CRC and chunks as an app package but without the package header. The ids are personal
 // data: they stay on the phone and the watch. Port of ios/WireKit NotificationIcons.swift.
@@ -9,7 +9,7 @@ package tools.fmc.companion.wire
 const val ICON_SLOT = 0xF9
 
 /** The first stub that answers SEEN and takes an icon pack. */
-const val NOTIFICATION_ICONS_STUB = 31L
+const val NOTIFICATION_ICONS_STUB = 39L
 
 /** The app ids the watch has seen notifications from, in the stub's order (at most 128). An older stub answers SEEN
  *  with BadRequest: [InstallError.Refused] with [Status.BAD_REQUEST]. */

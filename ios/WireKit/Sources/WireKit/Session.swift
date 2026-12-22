@@ -24,7 +24,7 @@ enum Cmd {
     static let push: UInt16 = 0x90A8
     /// DATA on a Watch 3 Pro stub: its stock firmware handles 0x90A2 itself (Do Not Disturb sync).
     static let dataWp3: UInt16 = 0x90A9
-    /// The notification apps the stub has seen, one per request (stub 31, NotificationIcons.swift).
+    /// The notification apps the stub has seen, one per request (stub 39, NotificationIcons.swift).
     static let seen: UInt16 = 0x90AA
 }
 

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import WireKit
 
-// App icons on a Watch 3 Pro's notifications (WireKit NotificationIcons, stub 31). The watch keeps the ids of the
+// App icons on a Watch 3 Pro's notifications (WireKit NotificationIcons, stub 39). The watch keeps the ids of the
 // apps it has shown notifications from; the phone reads them, finds each app's icon and name in the App Store, and
 // sends them as one icon pack. The ids are personal data: they are never logged and only go to the App Store lookup.
 
