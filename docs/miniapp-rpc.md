@@ -346,6 +346,14 @@ watch, and the phone never logs them.
   `http:<host>` row, "Headers". iOS keeps them in the Keychain, Android in SecureStore (AES-GCM under a Keystore
   key). `User-Agent: FMC-Companion` unless the user sets their own. `Content-Type: application/json` when the body
   starts with `{` or `[` and the user set no `Content-Type`.
+- **Secrets.** A key the service wants anywhere but a header: in the address (`?key=…`), in the path, or in the
+  body. The app's settings page saves it once (`fmc.setSecret(host, name, value)`, [apps.md](apps.md)), and the
+  watch app writes `$name$` where it goes: `https://api.example.com/v1/x?key=$key$`. The phone fills it in on the way
+  out, percent-encoded in the address and as is in the body, so the key never crosses the link and costs the
+  address only the placeholder's bytes. Only the secrets saved for the request's own host are filled in, and a
+  request whose filled address names another host is refused (`BAD_REQUEST`). Kept with the headers, as a row named
+  `$name`, which the user sees and can delete there; such a row is sent as no header. A name with no secret saved
+  stays as written. An older companion sends `$name$` as is: the service then answers that the key is wrong.
 - **Cookies.** A jar per (package, host): what the host sets comes back on the next request. In memory, so a login
   by cookie lasts while the companion runs. On iOS, cookies set on a redirect's own response are not kept.
 - Reset permissions and Delete from the Watch clear both.

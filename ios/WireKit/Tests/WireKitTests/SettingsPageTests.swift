@@ -10,7 +10,10 @@ import Testing
     #expect(settingsHeader("X-Key", "") != nil)
     for (n, v) in [("", "v"), ("a b", "v"), ("a:", "v"), ("a", "x\r\nHost: y"), ("a", "ключ")] {
         #expect(settingsHeader(n, v) == nil, "\(n)")
+        #expect(settingsSecret(n, v) == nil, "\(n)")
     }
+    #expect(settingsSecret("key", "abc") == HTTPHeader(name: "$key", value: "abc"))
+    #expect(settingsSecret("$key", "abc") == nil)
 }
 
 @Test func settingsPagePolicyComesFirst() throws {

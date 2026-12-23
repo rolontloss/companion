@@ -333,10 +333,27 @@ public struct HTTPHeader: Codable, Hashable, Sendable {
 /// The user's headers, plus `Content-Type: application/json` for a body that starts with `{` or `[` when they set
 /// none.
 public func requestHeaders(_ user: [HTTPHeader], body: Data) -> [HTTPHeader] {
-    let named = user.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+    let named = user.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty && !$0.name.hasPrefix("$") }
     guard let first = body.first, first == UInt8(ascii: "{") || first == UInt8(ascii: "["),
           !named.contains(where: { $0.name.lowercased() == "content-type" }) else { return named }
     return named + [HTTPHeader(name: "Content-Type", value: "application/json")]
+}
+
+/// `call` with each of the host's secrets (rows named `$name`, `settingsSecret`) in place of `$name$`: percent-encoded
+/// in the address, as is in the body. A watch app writes `key=$key$` and never holds the key, which stays on the
+/// phone. Only the secrets saved for the call's own host are used. nil: the filled address goes to another host.
+public func withSecrets(_ call: HTTPCall, _ user: [HTTPHeader]) -> HTTPCall? {
+    let secrets = user.filter { $0.name.count > 1 && $0.name.hasPrefix("$") }
+    guard !secrets.isEmpty else { return call }
+    let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    var url = call.url.absoluteString, body = call.body.isEmpty ? nil : String(data: call.body, encoding: .utf8)
+    for s in secrets {
+        let mark = s.name + "$"
+        url = url.replacingOccurrences(of: mark, with: s.value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")
+        body = body?.replacingOccurrences(of: mark, with: s.value)
+    }
+    guard let u = URL(string: url), u.host?.lowercased() == call.host else { return nil }
+    return HTTPCall(method: call.method, url: u, body: body.map { Data($0.utf8) } ?? call.body)
 }
 
 /// Joins the parts of `http.request` (`index:u8 ‖ total:u8 ‖ chunk`), one open request per package.

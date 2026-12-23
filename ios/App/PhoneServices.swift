@@ -201,15 +201,17 @@ import WireKit
     /// `limit`: the longest body, what the watch takes unless a settings page asks.
     func http(_ call: HTTPCall, package: String, limit: Int) async throws -> (code: Int, body: Data) {
         let bearer = try await Logins.shared.bearer(package, call.host)
-        var req = URLRequest(url: call.url, timeoutInterval: 6)
+        let user = Permissions.shared.headers(package, call.host)
+        guard let filled = withSecrets(call, user) else { throw RPCStatus.badRequest }
+        var req = URLRequest(url: filled.url, timeoutInterval: 6)
         req.httpMethod = call.method
         req.setValue("FMC-Companion", forHTTPHeaderField: "User-Agent")
-        if !call.body.isEmpty { req.httpBody = call.body }
-        for h in requestHeaders(Permissions.shared.headers(package, call.host), body: call.body) {
+        if !filled.body.isEmpty { req.httpBody = filled.body }
+        for h in requestHeaders(user, body: call.body) {
             req.setValue(h.value, forHTTPHeaderField: h.name)
         }
         if let bearer { req.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization") }
-        let key = "\(package)|\(call.host)", path = call.url.path.isEmpty ? "/" : call.url.path
+        let key = "\(package)|\(call.host)", path = filled.url.path.isEmpty ? "/" : filled.url.path
         let jar = (cookies[key] ?? []).filter { ($0.expiresDate ?? .distantFuture) > .now && path.hasPrefix($0.path) }
         for (k, v) in HTTPCookie.requestHeaderFields(with: jar) { req.setValue(v, forHTTPHeaderField: k) }
         let r = try await withDeadline(.seconds(6)) { [req] in

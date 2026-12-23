@@ -279,10 +279,32 @@ fun parseHttpCall(p: ByteArray): HttpCall? {
 /** The user's headers (name to value), plus `Content-Type: application/json` for a body that starts with `{` or `[`
  *  when they set none. */
 fun requestHeaders(user: List<Pair<String, String>>, body: ByteArray): List<Pair<String, String>> {
-    val named = user.filter { it.first.isNotBlank() }
+    val named = user.filter { it.first.isNotBlank() && !it.first.startsWith("$") }
     val json = body.firstOrNull()?.let { it == '{'.code.toByte() || it == '['.code.toByte() } == true
     if (!json || named.any { it.first.equals("content-type", ignoreCase = true) }) return named
     return named + ("Content-Type" to "application/json")
+}
+
+/** `c` with each of the host's secrets (rows named `$name`, `settingsSecret`) in place of `$name$`: percent-encoded in
+ *  the address, as is in the body. A watch app writes `key=$key$` and never holds the key, which stays on the phone.
+ *  Only the secrets saved for the call's own host are used. null: the filled address goes to another host. */
+fun withSecrets(c: HttpCall, user: List<Pair<String, String>>): HttpCall? {
+    val secrets = user.filter { it.first.length > 1 && it.first.startsWith("$") }
+    if (secrets.isEmpty()) return c
+    fun escape(v: String) = v.toByteArray().joinToString("") { b ->
+        val ch = (b.toInt() and 0xFF).toChar()
+        if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch in "-._~") ch.toString() else "%%%02X".format(b.toInt() and 0xFF)
+    }
+    var url = c.url
+    var body = if (c.body.isEmpty()) null else runCatching {
+        Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(c.body)).toString() }.getOrNull()
+    for ((name, value) in secrets) {
+        url = url.replace("$name$", escape(value))
+        body = body?.replace("$name$", value)
+    }
+    val host = httpHost(url.toByteArray(), max = Int.MAX_VALUE) ?: return null
+    if (host != c.host) return null
+    return HttpCall(c.method, url, host, body?.toByteArray() ?: c.body)
 }
 
 /** Joins the parts of `http.request` (`index ‖ total ‖ chunk`), one open request per package. */

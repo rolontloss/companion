@@ -291,6 +291,23 @@ private let rv = RPCVectors.shared
     let mine = HTTPHeader(name: "content-type", value: "text/plain")
     #expect(requestHeaders([mine], body: Data("{}".utf8)) == [mine], "the user's own Content-Type wins")
     #expect(requestHeaders([HTTPHeader(name: " ", value: "x")], body: Data()) == [], "unnamed rows dropped")
+    #expect(requestHeaders([auth, HTTPHeader(name: "$key", value: "k")], body: Data()) == [auth], "a secret is no header")
+}
+
+// The same cases in Android's RpcTest.
+@Test func rpcSecrets() throws {
+    let key = HTTPHeader(name: "$key", value: "a+b/c=")
+    let get = HTTPCall(method: "GET", url: URL(string: "https://api.example.com/v1/$key$/x?key=$key$&n=1")!)
+    let got = try #require(withSecrets(get, [key]))
+    #expect(got.url.absoluteString == "https://api.example.com/v1/a%2Bb%2Fc%3D/x?key=a%2Bb%2Fc%3D&n=1")
+    let post = HTTPCall(method: "POST", url: URL(string: "https://api.example.com/q")!, body: Data(#"{"token":"$key$"}"#.utf8))
+    #expect(try #require(withSecrets(post, [key])).body == Data(#"{"token":"a+b/c="}"#.utf8), "as is in a body")
+    #expect(withSecrets(get, []) == get)
+    #expect(withSecrets(get, [HTTPHeader(name: "X-Key", value: "v")]) == get, "headers fill nothing")
+    let other = HTTPCall(method: "GET", url: URL(string: "https://api.example.com/?k=$other$")!)
+    #expect(withSecrets(other, [key]) == other, "an unknown name stays")
+    let moved = HTTPCall(method: "GET", url: URL(string: "https://$h$/x")!)
+    #expect(withSecrets(moved, [HTTPHeader(name: "$h", value: "evil.example")]) == nil, "never to another host")
 }
 
 @Test func rpcReplies() {

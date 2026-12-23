@@ -37,6 +37,7 @@ import tools.fmc.companion.wire.mediaRecord
 import tools.fmc.companion.wire.parseAlert
 import tools.fmc.companion.wire.parseHttpCall
 import tools.fmc.companion.wire.requestHeaders
+import tools.fmc.companion.wire.withSecrets
 import tools.fmc.companion.wire.Method
 import tools.fmc.companion.wire.Phone
 import tools.fmc.companion.wire.RpcError
@@ -138,8 +139,10 @@ class PhoneServices(private val context: Context, private val grants: Grants) : 
     suspend fun fetch(pkg: String, c: HttpCall, max: Int): Pair<Int, ByteArray> {
         val logins = Logins(context)
         val bearer = logins.bearer(pkg, c.host)
-        val r = fetch(c.url, max = max, method = c.method, body = c.body, cookies = Cookies.of(pkg, c.host),
-            headers = requestHeaders(grants.headers(pkg, c.host), c.body) + listOfNotNull(bearer?.let { "Authorization" to "Bearer $it" }))
+        val user = grants.headers(pkg, c.host)
+        val filled = withSecrets(c, user) ?: throw RpcError(RpcStatus.BAD_REQUEST)
+        val r = fetch(filled.url, max = max, method = c.method, body = filled.body, cookies = Cookies.of(pkg, c.host),
+            headers = requestHeaders(user, c.body) + listOfNotNull(bearer?.let { "Authorization" to "Bearer $it" }))
         if (r.first == 401 && bearer != null) logins.refused(pkg, c.host, bearer)
         return r
     }

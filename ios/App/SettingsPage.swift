@@ -47,7 +47,7 @@ struct SettingsPage: UIViewRepresentable {
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
         guard message.frameInfo.isMainFrame, let a = message.body as? [String] else { return (nil, "invalid") }
         let r = await call(a)
-        if r.1 == nil, ["set", "setHeader", "login", "logout"].contains(a.first) { RPCListener.shared.changed(package) }
+        if r.1 == nil, ["set", "setHeader", "setSecret", "login", "logout"].contains(a.first) { RPCListener.shared.changed(package) }
         return r
     }
 
@@ -88,8 +88,15 @@ struct SettingsPage: UIViewRepresentable {
             return (NSNull(), nil)
         case ("headers", 2):
             guard let host = headerHost(a[1]) else { return (nil, "invalid") }
-            return (Permissions.shared.headers(package, host).map(\.name)
+            return (Permissions.shared.headers(package, host).map(\.name).filter { !$0.hasPrefix("$") }
                 + (Logins.shared.get(package, host) == nil ? [] : ["Authorization"]), nil)
+        case ("secrets", 2):
+            guard let host = headerHost(a[1]) else { return (nil, "invalid") }
+            return (Permissions.shared.headers(package, host).map(\.name).filter { $0.hasPrefix("$") }.map { String($0.dropFirst()) }, nil)
+        case ("setSecret", 4):
+            guard let host = headerHost(a[1]), let h = settingsSecret(a[2], a[3]) else { return (nil, "invalid") }
+            Permissions.shared.setHeader(package, host, h)
+            return (NSNull(), nil)
         case ("setHeader", 4):
             guard let host = headerHost(a[1]), let h = settingsHeader(a[2], a[3]) else { return (nil, "invalid") }
             Permissions.shared.setHeader(package, host, h)

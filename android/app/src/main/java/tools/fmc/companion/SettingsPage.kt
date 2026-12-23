@@ -35,6 +35,7 @@ import tools.fmc.companion.wire.settingValue
 import tools.fmc.companion.wire.settingsCall
 import tools.fmc.companion.wire.settingsDocument
 import tools.fmc.companion.wire.settingsHeader
+import tools.fmc.companion.wire.settingsSecret
 import tools.fmc.companion.wire.storageKey
 
 /** A watch app's own settings page (docs/apps.md, "Settings pages"). */
@@ -97,7 +98,7 @@ class SettingsBridge(private val context: Context, private val pkg: String, priv
     }
 
     private inline fun answer(a: List<String>, run: () -> Any?): String = runCatching { JSONObject().put("value", run()) }
-        .onSuccess { if (a.first() in listOf("set", "setHeader", "login", "logout")) RpcService.changed(context, pkg) }
+        .onSuccess { if (a.first() in listOf("set", "setHeader", "setSecret", "login", "logout")) RpcService.changed(context, pkg) }
         .getOrElse { JSONObject().put("error", (it as? Refused)?.message ?: "invalid") }.toString()
 
     private fun host(text: String) = headerHost(text) ?: throw Refused("invalid")
@@ -116,10 +117,15 @@ class SettingsBridge(private val context: Context, private val pkg: String, priv
             }
             null
         }
-        "headers" to 2 -> JSONArray(grants.headers(pkg, host(a[1])).map { it.first } +
+        "headers" to 2 -> JSONArray(grants.headers(pkg, host(a[1])).map { it.first }.filter { !it.startsWith("$") } +
             listOfNotNull(logins.get(pkg, host(a[1]))?.let { "Authorization" }))
         "setHeader" to 4 -> {
             grants.setHeader(pkg, host(a[1]), settingsHeader(a[2], a[3]) ?: throw Refused("invalid"))
+            null
+        }
+        "secrets" to 2 -> JSONArray(grants.headers(pkg, host(a[1])).map { it.first }.filter { it.startsWith("$") }.map { it.drop(1) })
+        "setSecret" to 4 -> {
+            grants.setHeader(pkg, host(a[1]), settingsSecret(a[2], a[3]) ?: throw Refused("invalid"))
             null
         }
         "logout" to 2 -> {
