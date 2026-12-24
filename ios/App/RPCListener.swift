@@ -369,8 +369,11 @@ actor KLock {
             apps = state.apps.mapValues(\.name)
         }
         let package = named ?? apps[slot], who = package ?? "slot \(slot)"
-        // empty: a part of http.request before its last
-        guard let out = await answer(message, package: package, host: PhoneServices.shared), !out.isEmpty else { return }
+        // empty: a part of http.request before its last; nil: a chunk of audio.transcribe
+        // audio.transcribe's finish runs the on-device recognizer: more time than the 7 s of the other methods
+        let isAudio = message.count > 4 && message[message.startIndex + 4] == RPCMethod.audio
+        guard let out = await answer(message, package: package, host: PhoneServices.shared,
+                                     deadline: isAudio ? .seconds(20) : .seconds(7)), !out.isEmpty else { return }
         // "R1Q id method …" in, "R1A id status index total" out
         let method = message.count > 4 ? DevLog.methods[message[message.startIndex + 4]] ?? "?" : "?"
         let status = out.first.flatMap { $0.count > 4 ? Int($0[$0.startIndex + 4]) : nil }

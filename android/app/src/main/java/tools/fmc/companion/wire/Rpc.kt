@@ -27,7 +27,7 @@ object Method {
     const val WEATHER = 0x30
     const val HTTP = 0x40
     const val HTTP_REQUEST = 0x41
-    /** Speech to text through the phone's Groq upload (docs/miniapp-rpc.md, `audio.transcribe`): a stream of chunks. */
+    /** Speech to text on the phone itself (docs/miniapp-rpc.md, `audio.transcribe`): a stream of chunks. */
     const val AUDIO = 0x42
     const val NOTIFICATIONS = 0x50
     const val STORAGE_GET = 0x60
@@ -382,8 +382,8 @@ interface Phone {
      *  payload. */
     suspend fun call(pkg: String, method: Int, args: ByteArray): List<ByteArray>
 
-    /** audio.transcribe's `finish`: uploads the WAV to Groq with the package's key; DENIED without one. */
-    suspend fun transcribe(pkg: String, wav: ByteArray): String
+    /** audio.transcribe's `finish`: the phone's own speech recognizer, on the device only; the audio never leaves it. */
+    suspend fun transcribe(pkg: String, samples: ShortArray): String = throw RpcError(RpcStatus.UNAVAILABLE)
     suspend fun browseNotes(args: ByteArray): List<ByteArray> = throw RpcError(RpcStatus.BAD_REQUEST)
     suspend fun startNote(note: String?): Pair<String, String> = throw RpcError(RpcStatus.BAD_REQUEST)
     suspend fun noteResult(operation: String): NoteResult? = null
@@ -399,7 +399,7 @@ suspend fun answer(pkg: String, msg: ByteArray, phone: Phone, budgetMs: Long = 7
     fun ok(cap: String) = grants[cap] == true && phone.osAllows(cap)
     if (method == Method.CAPS) {
         val fixed = listOf(Method.CALENDAR to "calendar", Method.LOCATION to "location", Method.WEATHER to "weather",
-            Method.AUDIO to "groq", Method.NOTIFICATIONS to "notifications", Method.NOTIFY to "notify",
+            Method.AUDIO to "speech", Method.NOTIFICATIONS to "notifications", Method.NOTIFY to "notify",
             Method.MEDIA to "media", Method.MEDIA_CONTROL to "media").filter { ok(it.second) }.map { it.first }
         val http = if (grants.any { it.key.startsWith("http:") && it.value }) listOf(Method.HTTP, Method.HTTP_REQUEST) else emptyList()
         return replies(r.id, RpcStatus.OK, listOf(((fixed + http).sorted() + Method.FREE).map { it.toByte() }.toByteArray()))
@@ -467,10 +467,10 @@ private fun String.noteBytes(): ByteArray = chunked(2).map { it.toInt(16).toByte
 private suspend fun answerAudio(pkg: String, id: Int, args: ByteArray, phone: Phone): List<ByteArray>? {
     val audio = phone.state.audio
     fun permit() {
-        when (phone.grants(pkg)["groq"]) {
-            null -> { phone.ask(pkg, "groq", false); throw RpcError(RpcStatus.ASK) }
+        when (phone.grants(pkg)["speech"]) {
+            null -> { phone.ask(pkg, "speech", false); throw RpcError(RpcStatus.ASK) }
             false -> throw RpcError(RpcStatus.DENIED)
-            true -> if (!phone.osAllows("groq")) throw RpcError(RpcStatus.DENIED)
+            true -> if (!phone.osAllows("speech")) throw RpcError(RpcStatus.DENIED)
         }
     }
     val step = args.firstOrNull()?.toInt()?.and(0xFF) ?: throw RpcError(RpcStatus.BAD_REQUEST)
@@ -536,7 +536,7 @@ private suspend fun answerAudio(pkg: String, id: Int, args: ByteArray, phone: Ph
                     s.copyInto(pcm, o)
                     o += s.size
                 }
-                val upload = CoroutineScope(Dispatchers.IO).async { runCatching { phone.transcribe(pkg, wavPcm16(pcm)) } }
+                val upload = CoroutineScope(Dispatchers.IO).async { runCatching { phone.transcribe(pkg, pcm) } }
                 val result = withTimeoutOrNull(25_000) { upload.await() } ?: run { upload.cancel(); throw RpcError(RpcStatus.UNAVAILABLE) }
                 val text = result.getOrElse { throw RpcError((it as? RpcError)?.status ?: RpcStatus.UNAVAILABLE) }
                 val records = if (operation != null && stream != null && text.isNotBlank())

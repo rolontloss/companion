@@ -1224,6 +1224,7 @@ struct AppView: View {
         case "notifications": String(localized: "Notifications")
         case "notify": String(localized: "Send Notifications")
         case "home": String(localized: "Home")
+        case "speech": String(localized: "Speech Recognition")
         case "home.secure": String(localized: "Locks, Garage Doors, Doors and Windows")
         default: cap.hasPrefix("http:") ? String(cap.dropFirst(5)) : cap
         }
@@ -1238,6 +1239,7 @@ struct AppView: View {
         case "notifications": "bell.badge.fill"
         case "notify": "app.badge.fill"
         case "home": "house.fill"
+        case "speech": "waveform"
         case "home.secure": "lock.fill"
         default: "globe"
         }
@@ -1247,6 +1249,7 @@ struct AppView: View {
         switch cap {
         case "calendar", "notifications": .red
         case "notify", "home", "home.secure": .orange
+        case "speech": .purple
         case "location", "reminders": .blue
         case "weather": .cyan
         default: .gray

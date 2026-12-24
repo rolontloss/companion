@@ -48,6 +48,8 @@
 	<string>Watch apps you allow get the weather and your town, rounded to about 10 km. Directions follow your route while a drive is on, also with the phone locked, to show each turn on the watch.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Watch apps you allow show your reminders on the watch and mark them done.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Watch apps you allow turn what you say to the watch into text, here on this iPhone. Your voice is not uploaded or saved.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>

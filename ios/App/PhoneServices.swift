@@ -60,6 +60,7 @@ import WireKit
         // ponytail: the system drops a notification the user turned off; no sync read of that here
         case "notify": true
         case "home", "home.secure": HomeService.shared.authorized
+        case "speech": SpeechToText.authorized
         default: cap.hasPrefix("http:")
         }
     }
@@ -79,11 +80,18 @@ import WireKit
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
         case "home", "home.secure":
             HomeService.shared.start()
+        case "speech":
+            await SpeechToText.requestAccess()
         default: break
         }
     }
 
     // MARK: services
+
+    /// audio.transcribe: on this iPhone only (SpeechToText.swift).
+    func transcribe(_ package: String, samples: [Int16]) async throws -> String {
+        try await SpeechToText.transcribe(samples)
+    }
 
     func homeRooms() async throws -> (HomeState, [HomeRoom]) { try await HomeService.shared.rooms() }
     func homeControls(room: UInt16) async throws -> (HomeState, [HomeControl]) { try await HomeService.shared.controls(room: room) }

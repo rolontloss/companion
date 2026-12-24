@@ -1,7 +1,7 @@
 import Foundation
 
-// audio.transcribe (docs/miniapp-rpc.md, 0x42): IMA ADPCM blocks from the watch's microphone → PCM16 WAV → Groq's
-// transcription API. The codec, WAV, multipart body and transcript records are pure; AudioStreams is the per-package
+// audio.transcribe (docs/miniapp-rpc.md, 0x42): IMA ADPCM blocks from the watch's microphone → 8 kHz PCM16 → the phone's
+// own speech recognizer, on the device. The codec and transcript records are pure; AudioStreams is the per-package
 // stream state the dispatcher keeps. Vectors: rpc-vectors.json (`audio`).
 
 /// Smallest and largest ADPCM block a chunk carries: header 3 bytes + at least one code byte, at most 120 bytes.
@@ -13,8 +13,6 @@ public let audioSamplesMin = 8_000
 public let audioSamplesMax = 480_000
 /// Transcript records per answer: 24 × 121 bytes = 2904 bytes of UTF-8.
 public let transcriptMaxRecords = 24
-/// The multipart boundary of the Groq request; fixed so the body has a vector.
-public let groqBoundary = "----FMCCompanionAudio7MA4YWxkTrZu0gW"
 
 private let adpcmSteps: [Int] = [
     7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
@@ -51,58 +49,6 @@ public func decodeADPCM(_ block: Data) -> [Int16]? {
         out.append(decode(byte >> 4))
     }
     return out
-}
-
-private extension Data {
-    mutating func appendLE16(_ v: UInt16) {
-        append(UInt8(v & 0xFF))
-        append(UInt8(v >> 8))
-    }
-
-    mutating func appendLE32(_ v: UInt32) {
-        appendLE16(UInt16(v & 0xFFFF))
-        appendLE16(UInt16(v >> 16))
-    }
-}
-
-/// Mono PCM16 WAV: 44-byte RIFF header and the samples little-endian.
-public func wavPCM16(_ samples: [Int16], rate: Int = 8000) -> Data {
-    let bytes = samples.count * 2
-    var d = Data(capacity: 44 + bytes)
-    d.append(Data("RIFF".utf8))
-    d.appendLE32(UInt32(36 + bytes))
-    d.append(Data("WAVE".utf8))
-    d.append(Data("fmt ".utf8))
-    d.appendLE32(16)
-    d.appendLE16(1) // PCM
-    d.appendLE16(1) // mono
-    d.appendLE32(UInt32(rate))
-    d.appendLE32(UInt32(rate * 2)) // byte rate
-    d.appendLE16(2) // block align
-    d.appendLE16(16) // bits per sample
-    d.append(Data("data".utf8))
-    d.appendLE32(UInt32(bytes))
-    for s in samples { d.appendLE16(UInt16(bitPattern: s)) }
-    return d
-}
-
-/// The multipart body of Groq's `/openai/v1/audio/transcriptions`: the WAV as `file`, the fixed model and format.
-public func groqMultipart(wav: Data, boundary: String = groqBoundary) -> Data {
-    var d = Data()
-    func part(_ name: String, _ value: Data, extra: String = "", type: String? = nil) {
-        d.append(Data("--\(boundary)\r\n".utf8))
-        d.append(Data("Content-Disposition: form-data; name=\"\(name)\"\(extra)\r\n".utf8))
-        if let type { d.append(Data("Content-Type: \(type)\r\n".utf8)) }
-        d.append(Data("\r\n".utf8))
-        d.append(value)
-        d.append(Data("\r\n".utf8))
-    }
-    part("file", wav, extra: "; filename=\"audio.wav\"", type: "audio/wav")
-    part("model", Data("whisper-large-v3-turbo".utf8))
-    part("response_format", Data("text".utf8))
-    part("temperature", Data("0".utf8))
-    d.append(Data("--\(boundary)--\r\n".utf8))
-    return d
 }
 
 /// The transcript's records: UTF-8 in at most 121-byte pieces, cut on code points, at most `maxRecords`; empty text

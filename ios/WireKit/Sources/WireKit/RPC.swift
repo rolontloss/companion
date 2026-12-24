@@ -16,7 +16,7 @@ public enum RPCMethod {
     public static let reminders: UInt8 = 0x11, reminderDone: UInt8 = 0x12, reminderLists: UInt8 = 0x13
     public static let caps: UInt8 = 0x01, calendar: UInt8 = 0x10, location: UInt8 = 0x20, weather: UInt8 = 0x30
     public static let http: UInt8 = 0x40, httpRequest: UInt8 = 0x41, notifications: UInt8 = 0x50
-    /// Speech to text through the phone's Groq upload (docs/miniapp-rpc.md, `audio.transcribe`): a stream of chunks.
+    /// Speech to text on the phone itself (docs/miniapp-rpc.md, `audio.transcribe`): a stream of chunks.
     public static let audio: UInt8 = 0x42
     public static let storageGet: UInt8 = 0x60, storagePut: UInt8 = 0x61, storageDelete: UInt8 = 0x62
     public static let battery: UInt8 = 0x70, notify: UInt8 = 0x51
@@ -468,8 +468,8 @@ public func notificationRecord(_ n: PhoneNotification, show: Bool) -> Data {
     func weather() async throws -> (now: WeatherNow, hours: WeatherHours?, days: [WeatherDay])
     /// http.get and http.request, with the user's headers and the cookie jar of (package, host).
     func http(_ call: HTTPCall, package: String) async throws -> (code: Int, body: Data)
-    /// audio.transcribe's `finish`: uploads the WAV to Groq with the package's key; DENIED without one.
-    func transcribe(_ package: String, wav: Data) async throws -> String
+    /// audio.transcribe's `finish`: the phone's own speech recognizer, on the device only; the audio never leaves it.
+    func transcribe(_ package: String, samples: [Int16]) async throws -> String
     func browseNotes(_ args: Data) async throws -> [Data]
     func startNote(_ note: Data?) async throws -> (operation: Data, note: Data)
     func noteResult(_ operation: Data) async throws -> NoteResult?
@@ -534,6 +534,8 @@ public struct NoteResult: Sendable {
 }
 
 public extension RPCHost {
+    /// A phone with no speech recognizer for apps answers UNAVAILABLE.
+    func transcribe(_ package: String, samples: [Int16]) async throws -> String { throw RPCStatus.unavailable }
     func browseNotes(_ args: Data) async throws -> [Data] { throw RPCStatus.badRequest }
     func startNote(_ note: Data?) async throws -> (operation: Data, note: Data) { throw RPCStatus.badRequest }
     func noteResult(_ operation: Data) async throws -> NoteResult? { nil }
@@ -591,7 +593,7 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         if on("home") {
             ids += [RPCMethod.homeRooms, RPCMethod.homeControls, RPCMethod.homeScenes, RPCMethod.homeSet, RPCMethod.homeScene]
         }
-        if on("groq") { ids.append(RPCMethod.audio) }
+        if on("speech") { ids.append(RPCMethod.audio) }
         ids += RPCMethod.free
         return ids.isEmpty ? [] : [Data(ids)]
     case RPCMethod.calendar:
@@ -650,18 +652,18 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         switch step {
         case 6, 7, 8, 9:
             guard package == "dictate" else { throw RPCStatus.badRequest }
-            try permit("groq")
+            try permit("speech")
             return try await host.browseNotes(args)
         case 4:
             guard package == "dictate", a.count == 2 || a.count == 18, a[1] == 1 else { throw RPCStatus.badRequest }
-            try permit("groq")
+            try permit("speech")
             let stream = try await host.startNote(a.count == 18 ? Data(a.dropFirst(2)) : nil)
             host.state.noteStreams[package] = (id, stream.operation, stream.note)
             audio.start(package, id: id)
             return [stream.operation]
         case 0:
             guard a.count == 2, a[1] == 1 else { throw RPCStatus.badRequest }
-            try permit("groq")
+            try permit("speech")
             host.state.noteStreams.removeValue(forKey: package)
             audio.start(package, id: id)
             return []
@@ -677,7 +679,7 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
             return nil
         case 2, 5:
             guard step == 2 ? a.count == 1 : (package == "dictate" && a.count == 17) else { throw RPCStatus.badRequest }
-            try permit("groq")
+            try permit("speech")
             let operation = step == 5 ? Data(a.dropFirst()) : nil
             if let operation {
                 guard host.state.finishingNotes.insert(operation).inserted else { throw RPCStatus.unavailable }
@@ -712,7 +714,7 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
                 }
                 samples.append(contentsOf: decoded)
             }
-            let text = try await host.transcribe(package, wav: wavPCM16(samples))
+            let text = try await host.transcribe(package, samples: samples)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let records: [Data]
             if let operation, let note, !text.isEmpty {

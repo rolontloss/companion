@@ -59,6 +59,7 @@ targets:
         NSBluetoothAlwaysUsageDescription: FMC Companion connects to your watch to install watch faces and to read which apps are on it.
         NSCalendarsFullAccessUsageDescription: Watch apps you allow show your upcoming events on the watch.
         NSHomeKitUsageDescription: Watch apps you allow show your Home accessories and scenes on the watch and control them.
+        NSSpeechRecognitionUsageDescription: Watch apps you allow turn what you say to the watch into text, here on this iPhone. Your voice is not uploaded or saved.
         NSRemindersFullAccessUsageDescription: Watch apps you allow show your reminders on the watch and mark them done.
         NSLocationWhenInUseUsageDescription: Watch apps you allow get the weather and your town, rounded to about 10 km. Directions follow your route while a drive is on, also with the phone locked, to show each turn on the watch.
         NSLocationTemporaryUsageDescriptionDictionary:

@@ -2,8 +2,8 @@ package tools.fmc.companion.wire
 
 import java.io.ByteArrayOutputStream
 
-// audio.transcribe (docs/miniapp-rpc.md, 0x42): IMA ADPCM blocks from the watch's microphone → PCM16 WAV → Groq's
-// transcription API. The codec, WAV, multipart body and transcript records are pure; AudioStreams is the per-package
+// audio.transcribe (docs/miniapp-rpc.md, 0x42): IMA ADPCM blocks from the watch's microphone → 8 kHz PCM16 → the phone's
+// own speech recognizer, on the device. The codec and transcript records are pure; AudioStreams is the per-package
 // stream state the dispatcher keeps. Vectors: rpc-vectors.json (`audio`).
 
 /** Smallest and largest ADPCM block a chunk carries: header 3 bytes + at least one code byte, at most 120 bytes. */
@@ -15,8 +15,6 @@ const val AUDIO_SAMPLES_MIN = 8_000
 const val AUDIO_SAMPLES_MAX = 480_000
 /** Transcript records per answer: 24 × 121 bytes = 2904 bytes of UTF-8. */
 const val TRANSCRIPT_MAX_RECORDS = 24
-/** The multipart boundary of the Groq request; fixed so the body has a vector. */
-const val GROQ_BOUNDARY = "----FMCCompanionAudio7MA4YWxkTrZu0gW"
 
 private val STEPS = intArrayOf(
     7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
@@ -52,39 +50,6 @@ fun decodeAdpcm(block: ByteArray): ShortArray? {
         out[o++] = decode(b shr 4)
     }
     return out
-}
-
-/** Mono PCM16 WAV: 44-byte RIFF header and the samples little-endian. */
-fun wavPcm16(samples: ShortArray, rate: Int = 8000): ByteArray {
-    val bytes = samples.size * 2
-    val d = ByteArrayOutputStream(44 + bytes)
-    fun le16(v: Int) { d.write(v and 0xFF); d.write((v shr 8) and 0xFF) }
-    fun le32(v: Int) { le16(v and 0xFFFF); le16((v ushr 16) and 0xFFFF) }
-    d.write("RIFF".toByteArray()); le32(36 + bytes)
-    d.write("WAVE".toByteArray()); d.write("fmt ".toByteArray())
-    le32(16); le16(1); le16(1); le32(rate); le32(rate * 2); le16(2); le16(16)
-    d.write("data".toByteArray()); le32(bytes)
-    for (s in samples) { d.write(s.toInt() and 0xFF); d.write((s.toInt() shr 8) and 0xFF) }
-    return d.toByteArray()
-}
-
-/** The multipart body of Groq's `/openai/v1/audio/transcriptions`: the WAV as `file`, the fixed model and format. */
-fun groqMultipart(wav: ByteArray, boundary: String = GROQ_BOUNDARY): ByteArray {
-    val d = ByteArrayOutputStream()
-    fun part(name: String, value: ByteArray, extra: String = "", type: String? = null) {
-        d.write("--$boundary\r\n".toByteArray())
-        d.write("Content-Disposition: form-data; name=\"$name\"$extra\r\n".toByteArray())
-        if (type != null) d.write("Content-Type: $type\r\n".toByteArray())
-        d.write("\r\n".toByteArray())
-        d.write(value)
-        d.write("\r\n".toByteArray())
-    }
-    part("file", wav, "; filename=\"audio.wav\"", "audio/wav")
-    part("model", "whisper-large-v3-turbo".toByteArray())
-    part("response_format", "text".toByteArray())
-    part("temperature", "0".toByteArray())
-    d.write("--$boundary--\r\n".toByteArray())
-    return d.toByteArray()
 }
 
 /** The transcript's records: UTF-8 in at most 121-byte pieces, cut on code points, at most [maxRecords]; empty text
