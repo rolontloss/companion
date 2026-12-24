@@ -61,6 +61,8 @@ Capabilities:
 | `notifications` | `notifications` | Android: notification listener access. iOS: none possible, the method answers `UNAVAILABLE` |
 | `media` | `media.now_playing`, `media.control` | Android: notification listener access (the same switch as `notifications`). iOS: none possible, the methods answer `UNAVAILABLE` |
 | `notify` | `notify` | iOS: notification authorization (a turned-off one drops it silently); Android: `POST_NOTIFICATIONS` |
+| `home` | `home.rooms`, `home.controls`, `home.scenes`, `home.set`, `home.scene` | iOS: Home data access (HomeKit). Android: none, the methods answer `UNAVAILABLE` |
+| `home.secure` | `home.set` on a lock, garage door, door or window, `home.scene` of a scene that touches one | the same as `home`; asked on its own, the first time such a write comes |
 
 Flow:
 
@@ -159,6 +161,10 @@ between don't touch the open request. The joined payload is at most 9 × 121 = 1
 | 3 `UNAVAILABLE` | the phone cannot answer now: no location fix, network down or timeout, iOS notifications |
 | 4 `ASK` | the user has not answered yet; the phone asked. Show "Allow on your phone" |
 | 5 `TOO_LARGE` | `http.get` / `http.request` body over 3751 bytes; `storage.put` over the package's quota |
+| 6 `OPEN_PHONE` | the phone can do it only with the companion on its screen (`home.*` while iOS keeps it in the background); for a write it posted a notification that does it when tapped |
+| 7 `UNKNOWN` | a write went out and no word came back in time: it may or may not have happened. Never sent again by itself |
+
+A watch app built before a status reads any status it doesn't know as an error.
 
 Text fields are UTF-8, cut by the phone to at most the stated size, at a character boundary (`utf8_cut` vectors:
 64 Cyrillic-only bytes stay 64).
@@ -187,6 +193,11 @@ Characters the watch has no glyph for stay as they are (they draw as `?`).
 | `0x81` | `media.control` | `media` |
 | `0x90` | `job.set` | the cap of its request |
 | `0x91` | `job.delete` | — |
+| `0xA0` | `home.rooms` | `home` |
+| `0xA1` | `home.controls` | `home` |
+| `0xA2` | `home.scenes` | `home` |
+| `0xA3` | `home.set` | `home` (`home.secure` too for a lock, garage door, door or window) |
+| `0xA4` | `home.scene` | `home` (`home.secure` too for a scene that touches one) |
 
 ### `0x01 caps`
 
@@ -531,6 +542,113 @@ When: once the link is up, then when the hour changes. The same bytes aren't sen
 sends once; the stub doesn't write what it already has). After a write the next waits 60 s, after a `Later` the time it
 names; with no forecast or a refused push it is tried again in 5 min.
 
+### `0xA0`–`0xA4` Home (HomeKit)
+
+iOS only: Apple Home has no web API, and only an app with the HomeKit entitlement reads or changes it, through
+`HMHomeManager`. Android answers `UNAVAILABLE` to all five and `caps` never lists them. Only the primary home is
+served (the first one when none is primary).
+
+**When the phone can.** iOS lets an app read and change accessories only while it is in the foreground: in the
+background HomeKit refuses accessory reads and writes (`HMError` 80, "Handler does not support background access").
+What it still gives a backgrounded app is unverified; see "Home in the background" below. So every reply starts with
+a head record saying whether the phone is **live** (the companion on screen: values read now, writes go through at
+once). Not live:
+
+- `home.rooms`, `home.controls`, `home.scenes` answer from what HomeKit last told the phone (values marked
+  not fresh); with nothing loaded yet, `OPEN_PHONE`.
+- `home.set`, `home.scene` try the write; refused for the background, they answer `OPEN_PHONE` and post a
+  notification on the phone ("Turn on Floor Lamp", "From your watch. Tap to do it now."), which does the write when tapped, within 2
+  minutes, without asking again. The CMF watch shows that notification too, but a tap there can't open the phone app.
+
+Head record, the first record of every `OK` answer of these methods (`home` vectors):
+
+```
+flags:u8 ‖ count:u8
+```
+
+`flags` bit 0 live, bit 1 the phone shows temperatures in °F (its region's), bit 2 names hidden ("Show text on the
+watch" is off for this package). `count` how many records follow.
+
+Ids are `u16`s the phone gives every room, control and scene, kept on the phone (the same across restarts while
+the thing lives; a new one never reuses an old id). Names are UTF-8, cut as below, empty with bit 2: the watch then
+shows the type and a number ("Light 2"). **Room and accessory names are personal**: anyone near enough to the
+watch's Bluetooth can read them, as calendar titles (see "Personal data"), so they come only with "Show text on the
+watch" on.
+
+#### `0xA0 home.rooms`
+
+Args none. After the head, one record per room that has a control (at most 31), in Home's order, then the home's
+default room when a control is in it:
+
+```
+room:u16 ‖ count:u8 ‖ on:u8 ‖ name
+```
+
+`count` its controls, `on` how many of its lights, switches, outlets and fans are on now (as known), `name` ≤ 24
+bytes.
+
+#### `0xA1 home.controls`
+
+Args `room:u16`. After the head, one record per control in that room (at most 31): a **control** is one service of an
+accessory, so a fan with a light is two. A room it doesn't know: the head with `count` 0.
+
+```
+id:u16 ‖ type:u8 ‖ flags:u8 ‖ level:i16 ‖ now:i16 ‖ min:i16 ‖ max:i16 ‖ step:u8 ‖ state:u8 ‖ name
+```
+
+| `type` | | `level` | `now` | `state` |
+|---|---|---|---|---|
+| 1 light | power, brightness | brightness % | — | — |
+| 2 switch, 3 outlet | power | — | — | outlet: 1 in use |
+| 4 fan | power, speed | speed % | — | — |
+| 5 thermostat | target temperature | target, 0.1 °C | current, 0.1 °C | 0 off, 1 heating, 2 cooling |
+| 6 lock | secured | — | — | 0 unsecured, 1 secured, 2 jammed, 3 unknown |
+| 7 garage door | open | — | — | 0 open, 1 closed, 2 opening, 3 closing, 4 stopped |
+| 8 door, 9 window, 10 blind | open, position | target position % | current position % | 0 closing, 1 opening, 2 stopped |
+| 11 temperature | read only | — | 0.1 °C | — |
+| 12 humidity | read only | — | % | — |
+| 13 contact, 14 motion, 15 leak, 16 smoke | read only | — | — | — |
+
+`flags`: bit 0 on (power on; a lock secured; a garage door, door, window or blind open; a contact open, motion,
+a leak or smoke detected), bit 1 not reachable, bit 2 secure (a write needs the watch's confirm and `home.secure`),
+bit 3 has a level (`level`, `min`, `max`, `step` in `level`'s unit; else all 0), bit 4 value not known, bit 5 can be
+switched (`home.set` what 0), bit 6 needs attention (jammed, obstructed). `name` ≤ 32 bytes. A thermostat's `level`
+and `now` are always °C: the watch converts with head bit 1. Fresh: live, the phone reads every value first (at most
+3 s; what doesn't answer keeps its last value with bit 4 if it has none).
+
+#### `0xA2 home.scenes`
+
+Args none. After the head, the home's scenes (at most 31), in Home's order:
+
+```
+id:u16 ‖ flags:u8 ‖ name
+```
+
+`flags` bit 2 secure (it locks, unlocks or opens something), `name` ≤ 32 bytes.
+
+#### `0xA3 home.set`
+
+Args `id:u16 ‖ what:u8 ‖ value:i16 ‖ confirm:u8`. `what` 0 switches it (`value` 1 on, secured or open; 0 off,
+unsecured or closed), 1 sets the level (`value` in `level`'s unit, clamped to its range and step). `confirm` 1 when the
+watch asked the user first; a secure control without it, an unknown id, a `what` the control hasn't: `BAD_REQUEST`. A
+secure control also needs `home.secure` (`ASK`, `DENIED` as any cap).
+
+`OK`: the head, then the control's record as it is now. `OPEN_PHONE`: not done, waiting for a tap on the phone.
+`UNAVAILABLE`: HomeKit said it didn't happen (not reachable, refused). `UNKNOWN`: HomeKit didn't answer within 5 s, so
+it may still happen. The watch never repeats a write by itself after `UNKNOWN` or no answer at all.
+
+#### `0xA4 home.scene`
+
+Args `id:u16 ‖ confirm:u8`. Runs the scene. Statuses as `home.set`; a secure scene needs `confirm` and
+`home.secure`. `OK`: the head alone.
+
+#### Home in the background
+
+The developer log (Settings, Developer) records every Home call with whether the companion was in the foreground
+or background and HomeKit's error code, never names. Until that has been read on a real phone with the companion in
+the background, this section's "refused in the background" comes from other developers' reports (iMCP issue 317,
+Apple Developer Forums 779354), not our own test.
+
 ### `0x70 phone.battery`
 
 Args: none. No cap. One record (`battery` vectors):
@@ -563,6 +681,8 @@ client, so anyone in range can read them off the air.
   turns them on, with a line saying others nearby could read them.
 - Location: only 0.1° and the locality, and only after the user allowed `location` for that package, with the same
   line on the permission screen.
+- Home: room, accessory and scene names behind the same switch; ids, types and values always (they say only
+  that a light is on, not where).
 - Never sent: event locations, attendees, notes; notification senders' details beyond the text; precise coordinates.
 
 A real fix needs a key the watch and phone share that does not leave over the air; out of scope here.

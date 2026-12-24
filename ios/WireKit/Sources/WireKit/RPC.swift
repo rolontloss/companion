@@ -6,6 +6,10 @@ import Foundation
 
 public enum RPCStatus: UInt8, Error, Sendable {
     case ok = 0, badRequest, denied, unavailable, ask, tooLarge
+    /// Home: only with the companion on screen; a write waits for a tap on the phone's notification.
+    case openPhone
+    /// Home: a write went out and no word came back in time.
+    case unknown
 }
 
 public enum RPCMethod {
@@ -16,6 +20,8 @@ public enum RPCMethod {
     public static let battery: UInt8 = 0x70, notify: UInt8 = 0x51
     public static let media: UInt8 = 0x80, mediaControl: UInt8 = 0x81
     public static let jobSet: UInt8 = 0x90, jobDelete: UInt8 = 0x91
+    public static let homeRooms: UInt8 = 0xA0, homeControls: UInt8 = 0xA1, homeScenes: UInt8 = 0xA2
+    public static let homeSet: UInt8 = 0xA3, homeScene: UInt8 = 0xA4
     /// No cap: in `caps` always, after the others.
     public static let free: [UInt8] = [storageGet, storagePut, storageDelete, battery, jobSet, jobDelete]
     /// Methods whose request comes in parts (`index ‖ total ‖ chunk`).
@@ -473,6 +479,31 @@ public func notificationRecord(_ n: PhoneNotification, show: Bool) -> Data {
     /// job.set: keeps it (replacing the package's job with that id) for the scheduler.
     func saveJob(_ package: String, _ job: RefreshJob)
     func deleteJob(_ package: String, _ id: Int)
+    /// Home (iOS): the primary home's rooms with a control, the controls of one, its scenes. OPEN_PHONE when
+    /// nothing is loaded and the companion isn't on screen.
+    func homeRooms() async throws -> (HomeState, [HomeRoom])
+    func homeControls(room: UInt16) async throws -> (HomeState, [HomeControl])
+    func homeScenes() async throws -> (HomeState, [HomeScene])
+    /// What the dispatcher checks before a write: is it there, is it secure. nil: no such id.
+    func homeControl(_ id: UInt16) -> HomeControl?
+    func homeScene(_ id: UInt16) -> HomeScene?
+    /// The write, and the control as it is after it. OPEN_PHONE (a notification does it on a tap), UNAVAILABLE (it
+    /// didn't happen), UNKNOWN (no answer in 5 s).
+    func homeSet(_ id: UInt16, _ write: HomeWrite, package: String) async throws -> (HomeState, HomeControl)
+    func homeRun(_ id: UInt16, package: String) async throws -> HomeState
+}
+
+/// A phone without Home (Android's port, tests): every Home method is UNAVAILABLE.
+public extension RPCHost {
+    func homeRooms() async throws -> (HomeState, [HomeRoom]) { throw RPCStatus.unavailable }
+    func homeControls(room: UInt16) async throws -> (HomeState, [HomeControl]) { throw RPCStatus.unavailable }
+    func homeScenes() async throws -> (HomeState, [HomeScene]) { throw RPCStatus.unavailable }
+    func homeControl(_ id: UInt16) -> HomeControl? { nil }
+    func homeScene(_ id: UInt16) -> HomeScene? { nil }
+    func homeSet(_ id: UInt16, _ write: HomeWrite, package: String) async throws -> (HomeState, HomeControl) {
+        throw RPCStatus.unavailable
+    }
+    func homeRun(_ id: UInt16, package: String) async throws -> HomeState { throw RPCStatus.unavailable }
 }
 
 /// The reply messages to one message from the app in `package`'s slot; nil when it is not a request.
@@ -523,6 +554,9 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         if g.contains(where: { $0.key.hasPrefix("http:") && $0.value }) { ids += [RPCMethod.http, RPCMethod.httpRequest] }
         if host.notificationsAvailable, on("notifications") { ids.append(RPCMethod.notifications) }
         if on("notify") { ids.append(RPCMethod.notify) }
+        if on("home") {
+            ids += [RPCMethod.homeRooms, RPCMethod.homeControls, RPCMethod.homeScenes, RPCMethod.homeSet, RPCMethod.homeScene]
+        }
         ids += RPCMethod.free
         return ids.isEmpty ? [] : [Data(ids)]
     case RPCMethod.calendar:
@@ -601,6 +635,45 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         guard a.count == 1 else { throw RPCStatus.badRequest }
         host.deleteJob(package, Int(a[0]))
         return []
+    case RPCMethod.homeRooms:
+        guard a.isEmpty else { throw RPCStatus.badRequest }
+        try permit("home")
+        let show = host.showText(package), (st, rooms) = try await host.homeRooms()
+        return homeAnswer(st, hidden: !show, rooms.map { homeRoomRecord($0, show: show) })
+    case RPCMethod.homeControls:
+        guard a.count == 2 else { throw RPCStatus.badRequest }
+        try permit("home")
+        let show = host.showText(package), (st, controls) = try await host.homeControls(room: args.le(UInt16.self, at: 0))
+        return homeAnswer(st, hidden: !show, controls.map { homeControlRecord($0, show: show) })
+    case RPCMethod.homeScenes:
+        guard a.isEmpty else { throw RPCStatus.badRequest }
+        try permit("home")
+        let show = host.showText(package), (st, scenes) = try await host.homeScenes()
+        return homeAnswer(st, hidden: !show, scenes.map { homeSceneRecord($0, show: show) })
+    case RPCMethod.homeSet:
+        guard let (cid, write, confirm) = parseHomeSet(args) else { throw RPCStatus.badRequest }
+        try permit("home")
+        guard let c = host.homeControl(cid) else { throw RPCStatus.badRequest }
+        switch write {
+        case .power: guard c.switchable else { throw RPCStatus.badRequest }
+        case .level: guard c.level != nil else { throw RPCStatus.badRequest }
+        }
+        if c.secure {
+            guard confirm else { throw RPCStatus.badRequest }
+            try permit("home.secure")
+        }
+        let show = host.showText(package), (st, after) = try await host.homeSet(cid, write, package: package)
+        return homeAnswer(st, hidden: !show, [homeControlRecord(after, show: show)])
+    case RPCMethod.homeScene:
+        guard let (sid, confirm) = parseHomeScene(args) else { throw RPCStatus.badRequest }
+        try permit("home")
+        guard let scene = host.homeScene(sid) else { throw RPCStatus.badRequest }
+        if scene.secure {
+            guard confirm else { throw RPCStatus.badRequest }
+            try permit("home.secure")
+        }
+        let st = try await host.homeRun(sid, package: package)
+        return homeAnswer(st, hidden: !host.showText(package), [])
     case RPCMethod.media, RPCMethod.mediaControl:
         // iOS can't read or drive other apps' players (docs/miniapp-rpc.md)
         throw RPCStatus.unavailable

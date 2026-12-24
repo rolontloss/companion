@@ -23,6 +23,7 @@
 		38ABB8F0262BB680D34A9295 /* PhoneServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30DA1CDE26DDC84EF3446F4 /* PhoneServices.swift */; };
 		3B5D6A2DE0ED5040C869738E /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA49EF6F02E958F9DAF1FB07 /* Permissions.swift */; };
 		4362579C1277D88E3644D3B5 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AFECBF78F1324F6CD84462 /* ContentView.swift */; };
+		46988E1F76A5E30A1602AA72 /* HomeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42275A756FCFF98B56A06ED5 /* HomeService.swift */; };
 		51CF9AF3DF10DEF6443C7794 /* Widgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EE5AD56AEAF266E7D760D57 /* Widgets.swift */; };
 		5B977D6F5A6AC725520090E0 /* SettingsPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 146C4636E72C043782279ABE /* SettingsPageTests.swift */; };
 		5E95CBA89634EBA843284AE0 /* WatchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF3BB6347F0B47FDA2BACB52 /* WatchModel.swift */; };
@@ -65,6 +66,7 @@
 		39A58CD4A79506CB76A6D59F /* Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Navigation.swift; sourceTree = "<group>"; };
 		3D306508B22A1C6013C76A19 /* FMCCompanion.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FMCCompanion.entitlements; sourceTree = "<group>"; };
 		3EE5AD56AEAF266E7D760D57 /* Widgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widgets.swift; sourceTree = "<group>"; };
+		42275A756FCFF98B56A06ED5 /* HomeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeService.swift; sourceTree = "<group>"; };
 		4228AE68643714E4CBFDDBE6 /* NotificationIconsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationIconsView.swift; sourceTree = "<group>"; };
 		49774F9C3C84BAA91D96604A /* stock-dials.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "stock-dials.json"; sourceTree = "<group>"; };
 		56C61024943CAD48C638D28B /* DirectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectionsView.swift; sourceTree = "<group>"; };
@@ -139,6 +141,7 @@
 				728879F0C797B91B298D9709 /* FaceInstall.swift */,
 				6A4B72796C16FD4C9C0E437E /* Firmware.swift */,
 				3D306508B22A1C6013C76A19 /* FMCCompanion.entitlements */,
+				42275A756FCFF98B56A06ED5 /* HomeService.swift */,
 				A61DF9313CB0EEB556139708 /* Info.plist */,
 				5F26971BA86A79DF5B639ABB /* InfoPlist.xcstrings */,
 				2F4B726EFA119F8A08A0ACE8 /* Keychain.swift */,
@@ -339,6 +342,7 @@
 				BF13121E394859B5941AC08A /* DirectionsView.swift in Sources */,
 				2B0F21FD8581E221CA8AE3B6 /* FaceInstall.swift in Sources */,
 				288196ACBF85EAEA3507D904 /* Firmware.swift in Sources */,
+				46988E1F76A5E30A1602AA72 /* HomeService.swift in Sources */,
 				1371CC20EE343343ABD1DA2E /* Keychain.swift in Sources */,
 				940E4B742A4216E736654A0A /* Login.swift in Sources */,
 				354BD48DDDB72DCCD18B7068 /* Navigation.swift in Sources */,

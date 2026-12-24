@@ -40,11 +40,13 @@ targets:
             [ -f "$package" ] && cp "$package" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
           done
           exit 0
-    # WeatherKit for the miniapp weather service: the capability is also enabled for the App ID in Apple Developer
+    # WeatherKit for the miniapp weather service and HomeKit for Home: both capabilities are also enabled for the App ID
+    # in Apple Developer
     entitlements:
       path: App/FMCCompanion.entitlements
       properties:
         com.apple.developer.weatherkit: true
+        com.apple.developer.homekit: true
     info:
       path: App/Info.plist
       properties:
@@ -56,6 +58,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSBluetoothAlwaysUsageDescription: FMC Companion connects to your watch to install watch faces and to read which apps are on it.
         NSCalendarsFullAccessUsageDescription: Watch apps you allow show your upcoming events on the watch.
+        NSHomeKitUsageDescription: Watch apps you allow show your Home accessories and scenes on the watch and control them.
         NSRemindersFullAccessUsageDescription: Watch apps you allow show your reminders on the watch and mark them done.
         NSLocationWhenInUseUsageDescription: Watch apps you allow get the weather and your town, rounded to about 10 km. Directions follow your route while a drive is on, also with the phone locked, to show each turn on the watch.
         NSLocationTemporaryUsageDescriptionDictionary:

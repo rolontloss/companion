@@ -37,6 +37,11 @@ object Method {
     const val MEDIA_CONTROL = 0x81
     const val JOB_SET = 0x90
     const val JOB_DELETE = 0x91
+    const val HOME_ROOMS = 0xA0
+    const val HOME_CONTROLS = 0xA1
+    const val HOME_SCENES = 0xA2
+    const val HOME_SET = 0xA3
+    const val HOME_SCENE = 0xA4
 
     /** No cap: in `caps` always, after the others. */
     val FREE = listOf(STORAGE_GET, STORAGE_PUT, STORAGE_DELETE, BATTERY, JOB_SET, JOB_DELETE)
@@ -66,6 +71,8 @@ object RpcStatus {
     const val UNAVAILABLE = 3
     const val ASK = 4
     const val TOO_LARGE = 5
+    const val OPEN_PHONE = 6
+    const val UNKNOWN = 7
 }
 
 /** A service's answer other than OK. */
@@ -403,6 +410,8 @@ suspend fun answer(pkg: String, msg: ByteArray, phone: Phone, budgetMs: Long = 7
     }
     // iOS only: Android has no reminders API for other apps (docs/miniapp-rpc.md)
     if (method in Method.REMINDERS..Method.REMINDER_LISTS) return replies(r.id, RpcStatus.UNAVAILABLE)
+    // iOS only: Apple Home has no API outside iOS
+    if (method in Method.HOME_ROOMS..Method.HOME_SCENE) return replies(r.id, RpcStatus.UNAVAILABLE)
     val cap = capOf(method, args) ?: return replies(r.id, RpcStatus.BAD_REQUEST)
     if (cap.isNotEmpty()) when (grants[cap]) {
         null -> { phone.ask(pkg, cap, method == Method.HTTP_REQUEST); return replies(r.id, RpcStatus.ASK) }

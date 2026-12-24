@@ -391,6 +391,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ app: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        HomeService.shared.startIfWanted() // loads the homes before a watch app asks, also in a background launch
         RPCListener.shared.start()
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil,
                                                queue: .main) { _ in
@@ -401,6 +402,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
         let info = r.notification.request.content.userInfo
+        if let token = info["home.action"] as? String {
+            await HomeService.shared.tapped(token)
+            return
+        }
         if let kind = info["nav.start"] as? String {
             await MainActor.run { Navigator.shared.startFromNotification(kind) }
             return

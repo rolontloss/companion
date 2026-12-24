@@ -1037,5 +1037,359 @@
    "bad": true,
    "note": "weather with 25 hours"
   }
- ]
+ ],
+ "home": {
+  "head": [
+   {
+    "live": true,
+    "fahrenheit": false,
+    "hidden": false,
+    "count": 3,
+    "hex": "0103"
+   },
+   {
+    "live": false,
+    "fahrenheit": true,
+    "hidden": true,
+    "count": 0,
+    "hex": "0600"
+   },
+   {
+    "live": true,
+    "fahrenheit": true,
+    "hidden": true,
+    "count": 31,
+    "hex": "071f"
+   }
+  ],
+  "rooms": [
+   {
+    "in": {
+     "id": 1,
+     "count": 4,
+     "on": 2,
+     "name": "Living Room",
+     "show": true
+    },
+    "hex": "010004024c6976696e6720526f6f6d"
+   },
+   {
+    "in": {
+     "id": 300,
+     "count": 1,
+     "on": 0,
+     "name": "Living Room",
+     "show": false
+    },
+    "hex": "2c010100"
+   },
+   {
+    "in": {
+     "id": 7,
+     "count": 12,
+     "on": 0,
+     "name": "A very long room name that will be cut",
+     "show": true
+    },
+    "hex": "07000c00412076657279206c6f6e6720726f6f6d206e616d65207468"
+   },
+   {
+    "in": {
+     "id": 9,
+     "count": 2,
+     "on": 1,
+     "name": "Кухня у окна и стола",
+     "show": true
+    },
+    "hex": "09000201d09ad183d185d0bdd18f20d18320d0bed0bad0bdd0b020"
+   }
+  ],
+  "controls": [
+   {
+    "in": {
+     "id": 12,
+     "kind": "light",
+     "name": "Floor Lamp",
+     "on": true,
+     "reachable": true,
+     "known": true,
+     "switchable": true,
+     "attention": false,
+     "level": 80,
+     "now": 0,
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "state": 0,
+     "show": true
+    },
+    "hex": "0c00012950000000000064000100466c6f6f72204c616d70"
+   },
+   {
+    "in": {
+     "id": 12,
+     "kind": "light",
+     "name": "Floor Lamp",
+     "on": true,
+     "reachable": true,
+     "known": true,
+     "switchable": true,
+     "attention": false,
+     "level": 80,
+     "now": 0,
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "state": 0,
+     "show": false
+    },
+    "hex": "0c00012950000000000064000100"
+   },
+   {
+    "in": {
+     "id": 13,
+     "kind": "switch",
+     "name": "Kettle",
+     "on": false,
+     "reachable": false,
+     "known": false,
+     "switchable": true,
+     "attention": false,
+     "level": null,
+     "now": 0,
+     "min": 0,
+     "max": 0,
+     "step": 0,
+     "state": 0,
+     "show": true
+    },
+    "hex": "0d000232000000000000000000004b6574746c65"
+   },
+   {
+    "in": {
+     "id": 14,
+     "kind": "thermostat",
+     "name": "Hall",
+     "on": false,
+     "reachable": true,
+     "known": true,
+     "switchable": false,
+     "attention": false,
+     "level": 215,
+     "now": -35,
+     "min": 100,
+     "max": 380,
+     "step": 5,
+     "state": 1,
+     "show": true
+    },
+    "hex": "0e000508d700ddff64007c01050148616c6c"
+   },
+   {
+    "in": {
+     "id": 15,
+     "kind": "lock",
+     "name": "Front Door",
+     "on": true,
+     "reachable": true,
+     "known": true,
+     "switchable": true,
+     "attention": false,
+     "level": null,
+     "now": 0,
+     "min": 0,
+     "max": 0,
+     "step": 0,
+     "state": 1,
+     "show": true
+    },
+    "hex": "0f0006250000000000000000000146726f6e7420446f6f72"
+   },
+   {
+    "in": {
+     "id": 16,
+     "kind": "garage",
+     "name": "Garage",
+     "on": false,
+     "reachable": true,
+     "known": true,
+     "switchable": true,
+     "attention": true,
+     "level": null,
+     "now": 0,
+     "min": 0,
+     "max": 0,
+     "step": 0,
+     "state": 4,
+     "show": true
+    },
+    "hex": "1000076400000000000000000004476172616765"
+   },
+   {
+    "in": {
+     "id": 17,
+     "kind": "blind",
+     "name": "Bedroom blind",
+     "on": true,
+     "reachable": true,
+     "known": true,
+     "switchable": true,
+     "attention": false,
+     "level": 40,
+     "now": 35,
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "state": 2,
+     "show": true
+    },
+    "hex": "11000a2928002300000064000102426564726f6f6d20626c696e64"
+   },
+   {
+    "in": {
+     "id": 18,
+     "kind": "temperature",
+     "name": "Porch",
+     "on": false,
+     "reachable": true,
+     "known": true,
+     "switchable": false,
+     "attention": false,
+     "level": null,
+     "now": 1234,
+     "min": 0,
+     "max": 0,
+     "step": 0,
+     "state": 0,
+     "show": true
+    },
+    "hex": "12000b000000d204000000000000506f726368"
+   },
+   {
+    "in": {
+     "id": 19,
+     "kind": "motion",
+     "name": "Stairs motion sensor with a long name",
+     "on": true,
+     "reachable": true,
+     "known": true,
+     "switchable": false,
+     "attention": false,
+     "level": null,
+     "now": 0,
+     "min": 0,
+     "max": 0,
+     "step": 0,
+     "state": 0,
+     "show": true
+    },
+    "hex": "13000e0100000000000000000000537461697273206d6f74696f6e2073656e736f7220776974682061206c6f6e67"
+   }
+  ],
+  "scenes": [
+   {
+    "in": {
+     "id": 40,
+     "secure": true,
+     "name": "Good Night",
+     "show": true
+    },
+    "hex": "280004476f6f64204e69676874"
+   },
+   {
+    "in": {
+     "id": 41,
+     "secure": false,
+     "name": "Movie",
+     "show": false
+    },
+    "hex": "290000"
+   },
+   {
+    "in": {
+     "id": 65534,
+     "secure": false,
+     "name": "Wake up and turn everything on in the house",
+     "show": true
+    },
+    "hex": "feff0057616b6520757020616e64207475726e2065766572797468696e67206f6e2069"
+   }
+  ],
+  "set_args": [
+   {
+    "hex": "0c0000010000",
+    "ok": true,
+    "id": 12,
+    "what": 0,
+    "value": 1,
+    "confirm": false
+   },
+   {
+    "hex": "0c0001320000",
+    "ok": true,
+    "id": 12,
+    "what": 1,
+    "value": 50,
+    "confirm": false
+   },
+   {
+    "hex": "0f0000010001",
+    "ok": true,
+    "id": 15,
+    "what": 0,
+    "value": 1,
+    "confirm": true
+   },
+   {
+    "hex": "0c0002010000",
+    "ok": false
+   },
+   {
+    "hex": "0c0000020000",
+    "ok": false
+   },
+   {
+    "hex": "0c00000100",
+    "ok": false
+   },
+   {
+    "hex": "0c0000010002",
+    "ok": false
+   },
+   {
+    "hex": "0c0001fbff00",
+    "ok": true,
+    "id": 12,
+    "what": 1,
+    "value": -5,
+    "confirm": false
+   }
+  ],
+  "scene_args": [
+   {
+    "hex": "280001",
+    "ok": true,
+    "id": 40,
+    "confirm": true
+   },
+   {
+    "hex": "290000",
+    "ok": true,
+    "id": 41,
+    "confirm": false
+   },
+   {
+    "hex": "2800",
+    "ok": false
+   },
+   {
+    "hex": "280002",
+    "ok": false
+   },
+   {
+    "hex": "28000100",
+    "ok": false
+   }
+  ]
+ }
 }

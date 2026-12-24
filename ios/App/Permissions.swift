@@ -126,6 +126,8 @@ import WireKit
         case "weather": String(localized: "the weather where you are")
         case "notifications": String(localized: "your notifications")
         case "notify": String(localized: "to send you notifications")
+        case "home": String(localized: "to see and control your Home accessories")
+        case "home.secure": String(localized: "to lock, unlock and open your doors, garage doors and windows")
         default: cap.hasPrefix("http:") ? String(localized: "the web: \(String(cap.dropFirst(5)))") : cap
         }
     }
