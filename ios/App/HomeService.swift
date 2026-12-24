@@ -18,7 +18,8 @@ import WireKit
 
     private var manager: HMHomeManager?
     private var loaded = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Callers of `ready` waiting for the homes to load.
+    private var waiters: [@Sendable (Bool) -> Void] = []
     private var ids: HomeIDs
     /// Writes waiting for a tap on their notification, by token.
     private var pending: [String: (action: Pending, at: Date)] = [:]
@@ -58,21 +59,17 @@ import WireKit
 
     private var live: Bool { UIApplication.shared.applicationState == .active }
     private var state: HomeState { HomeState(live: live, fahrenheit: Locale.current.measurementSystem == .us) }
-    private var home: HMHome? { manager.flatMap { $0.primaryHome ?? $0.homes.first } }
+    /// iOS has had no primary home since 16.1 (`primaryHome` is deprecated and not kept up), so the first one: with a
+    /// single home, the home.
+    private var home: HMHome? { manager?.homes.first }
 
     /// The homes, waiting up to 3 s for HomeKit to load them; OPEN_PHONE when it hasn't (a background launch).
     private func ready() async throws -> HMHome {
         guard manager != nil else { throw RPCStatus.unavailable }
         if !loaded {
-            await withTaskGroup(of: Void.self) { g in
-                g.addTask { @MainActor in await withCheckedContinuation { self.waiters.append($0) } }
-                g.addTask { try? await Task.sleep(for: .seconds(3)) }
-                await g.next()
-                g.cancelAll()
-            }
+            _ = await Self.first(within: .seconds(3), else: false) { done in self.waiters.append(done) }
             if !loaded {
                 DevLog.shared.log("home: not loaded in 3 s")
-                flushWaiters()
                 throw live ? RPCStatus.unavailable : RPCStatus.openPhone
             }
         }
@@ -83,7 +80,7 @@ import WireKit
     private func flushWaiters() {
         let w = waiters
         waiters = []
-        w.forEach { $0.resume() }
+        w.forEach { $0(true) }
     }
 
     // MARK: ids
@@ -220,26 +217,20 @@ import WireKit
         let fg = live
         let some = fg ? chars : Array(chars.prefix(1))
         guard !some.isEmpty else { return }
-        let failures = await withTaskGroup(of: Int?.self) { g in
+        let reads = Reads(left: some.count)
+        _ = await Self.first(within: .seconds(3), else: false) { done in
             for c in some {
-                g.addTask { @MainActor in
-                    await withCheckedContinuation { (k: CheckedContinuation<Int?, Never>) in
-                        c.readValue { k.resume(returning: ($0 as? NSError)?.code) }
+                c.readValue { e in
+                    let code = (e as NSError?)?.code
+                    Task { @MainActor in
+                        if let code { reads.codes.append(code) }
+                        reads.left -= 1
+                        if reads.left == 0 { done(true) }
                     }
                 }
             }
-            g.addTask { try? await Task.sleep(for: .seconds(3)); return -1 }
-            var codes: [Int] = []
-            var left = some.count
-            for await code in g {
-                if code == -1 { break }
-                if let code { codes.append(code) }
-                left -= 1
-                if left == 0 { break }
-            }
-            g.cancelAll()
-            return codes
         }
+        let failures = reads.codes
         if !fg || !failures.isEmpty {
             DevLog.shared.log("home read \(some.count): \(failures.isEmpty ? "ok" : "errors \(Set(failures).sorted())")")
         }
@@ -316,18 +307,41 @@ import WireKit
     private enum Done { case ok, failed(Int), late }
 
     /// One HomeKit call with the write timeout.
-    private func timed(_ op: @escaping @MainActor (@escaping (Error?) -> Void) -> Void) async -> Done {
-        await withTaskGroup(of: Done.self) { g in
-            g.addTask { @MainActor in
-                await withCheckedContinuation { (k: CheckedContinuation<Done, Never>) in
-                    op { e in k.resume(returning: e.map { .failed(($0 as NSError).code) } ?? .ok) }
-                }
-            }
-            g.addTask { try? await Task.sleep(for: Self.writeTimeout); return .late }
-            let first = await g.next() ?? .late
-            g.cancelAll()
-            return first
+    private func timed(_ op: (@escaping @Sendable (Error?) -> Void) -> Void) async -> Done {
+        await Self.first(within: Self.writeTimeout, else: .late) { done in
+            op { e in done(e.map { .failed(($0 as NSError).code) } ?? .ok) }
         }
+    }
+
+    /// What `start` answers through the `done` it is given, or `fallback` once `limit` has passed, whichever comes
+    /// first; returns then, without waiting for the other (a HomeKit call may never answer).
+    private static func first<T: Sendable>(within limit: Duration, else fallback: T,
+                                           _ start: (@escaping @Sendable (T) -> Void) -> Void) async -> T {
+        await withCheckedContinuation { (k: CheckedContinuation<T, Never>) in
+            let once = Once(k)
+            start { v in Task { @MainActor in once.resume(v) } }
+            Task { @MainActor in
+                try? await Task.sleep(for: limit)
+                once.resume(fallback)
+            }
+        }
+    }
+
+    /// A continuation resumed by the first of its answers only.
+    @MainActor private final class Once<T: Sendable> {
+        private var k: CheckedContinuation<T, Never>?
+        init(_ k: CheckedContinuation<T, Never>) { self.k = k }
+        func resume(_ v: T) {
+            k?.resume(returning: v)
+            k = nil
+        }
+    }
+
+    /// The reads of one refresh: failures so far and how many are still out.
+    @MainActor private final class Reads {
+        var codes: [Int] = []
+        var left: Int
+        init(left: Int) { self.left = left }
     }
 
     /// `HMError` 80: in the foreground a missing entitlement; in the background "Handler does not support background
