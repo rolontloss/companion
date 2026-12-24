@@ -210,33 +210,45 @@ fun facesOnWatch(context: Context): FacesOnWatch {
 internal suspend fun <T> withStockSession(
     context: Context, store: SecureStore, bind: Boolean = true, before: suspend (BleLink) -> Unit = {},
     body: suspend (StockSession, BleLink) -> T,
-): T {
+): T = withWatchLink(context) { link ->
+    before(link)
+    stockSession(link, store, bind, body)
+}
+
+/** A link of its own to the watch for [body], connected and dropped after. */
+internal suspend fun <T> withWatchLink(context: Context, body: suspend (BleLink) -> T): T {
     val link = BleLink(context)
     WatchLink.using.incrementAndGet()
     try {
         withTimeout(30_000) { link.connect(scan = true) }
-        before(link)
-        val watch = link.watchId
-        var secret = store["k-$watch"]
-        if (secret == null) {
-            secret = KSession.open(link, register = false).second
-            store["k-$watch"] = secret
-        }
-        val session = StockSession(link)
-        try {
-            val saved = store["stock-$watch"]?.let(::hexOrNull) ?: throw UploadError.AuthFailed
-            session.authenticate(saved)
-        } catch (e: Exception) {
-            if (!bind || e !is UploadError.AuthFailed && e !is WireError.Timeout) throw e
-            // no key yet, or the watch was bound again since (Nothing X, a reset): bind, as the site does
-            val k1 = session.pair(hexOrNull(secret) ?: ByteArray(0))
-            store["stock-$watch"] = k1.hex()
-        }
-        return body(session, link)
+        return body(link)
     } finally {
         WatchLink.using.decrementAndGet()
         link.disconnect()
     }
+}
+
+/** The stock session on [link] (see [withStockSession]), then [body]. */
+internal suspend fun <T> stockSession(
+    link: BleLink, store: SecureStore, bind: Boolean, body: suspend (StockSession, BleLink) -> T,
+): T {
+    val watch = link.watchId
+    var secret = store["k-$watch"]
+    if (secret == null) {
+        secret = KSession.open(link, register = false).second
+        store["k-$watch"] = secret
+    }
+    val session = StockSession(link)
+    try {
+        val saved = store["stock-$watch"]?.let(::hexOrNull) ?: throw UploadError.AuthFailed
+        session.authenticate(saved)
+    } catch (e: Exception) {
+        if (!bind || e !is UploadError.AuthFailed && e !is WireError.Timeout) throw e
+        // no key yet, or the watch was bound again since (Nothing X, a reset): bind, as the site does
+        val k1 = session.pair(hexOrNull(secret) ?: ByteArray(0))
+        store["stock-$watch"] = k1.hex()
+    }
+    return body(session, link)
 }
 
 /** What the Watch tab shows and [knownFull] goes by. null: the watch didn't say, the last read stays. */

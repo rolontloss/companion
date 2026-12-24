@@ -45,4 +45,22 @@ class PagesTest {
         assertNull(f.pageSlot(Card.Mapped(0x151)))
         assertEquals(1, CardFormat.PRO2.pageSlot(Card.View(0xF9)))
     }
+
+    @Test fun stubPageListMatchesSdk() {
+        val v = Vectors.pages.getJSONObject("stubList")
+        fun ints(a: org.json.JSONArray) = List(a.length()) { a.getInt(it) }
+        val set = v.getJSONArray("set")
+        for (i in 0 until set.length()) {
+            val p = set.getJSONObject(i)
+            assertContentEquals(hex(p.getString("hex")), encodePages(ints(p.getJSONArray("pages"))))
+        }
+        val replies = v.getJSONArray("replies")
+        for (i in 0 until replies.length()) {
+            val r = replies.getJSONObject(i)
+            assertEquals(ints(r.getJSONArray("pages")), parsePages(hex(r.getString("hex"))), r.getString("hex"))
+        }
+        val bad = v.getJSONArray("bad")
+        for (i in 0 until bad.length()) assertFailsWith<InstallError.NotAPackage> { parsePages(hex(bad.getString(i))) }
+        assertEquals(InstallError.Refused(1), assertFailsWith<InstallError.Refused> { parsePages(bytes(1)) })
+    }
 }

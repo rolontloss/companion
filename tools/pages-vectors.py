@@ -3,13 +3,16 @@
 #   - "order": a card list, the pages to put on it nearest the face first, and the list that comes out
 #     (wp2apps.cards.with_pages; "full" when the watch would not take that many cards), plus the pages read back
 #   - "declared": INFO [slot, 1] replies (stub 41) and the flags in them (wp2apps.install.declared), null = empty slot
+#   - "stubList": stub 42 keeps the pages apart from the card list: PAGES set requests for these pages
+#     (wp2apps.cards.encode_pages), and replies with the pages in them (decode_pages); "bad" replies are refused
 #   $CMF_SDK/.venv/bin/python tools/pages-vectors.py > ios/WireKit/Tests/WireKitTests/pages-vectors.json
-# CMF_SDK: a cmf-watch-sdk checkout with stub 41's several pages (default ~/Developer/pet/cmf-watch-sdk).
+# CMF_SDK: a cmf-watch-sdk checkout with stub 42's page list (default ~/Developer/pet/cmf-watch-sdk).
 import asyncio, json, os, sys
 
 sys.path.insert(0, os.path.join(os.path.expanduser(os.environ.get("CMF_SDK", "~/Developer/pet/cmf-watch-sdk")), "src"))
 from wp2apps import install, package  # noqa: E402
-from wp2apps.cards import WP2, WP3, Cards, Mapped, View, Widgets, encode_set, pages, with_pages  # noqa: E402
+from wp2apps.cards import (WP2, WP3, Cards, Mapped, View, Widgets, decode_pages, encode_pages, encode_set,  # noqa: E402
+                            pages, with_pages)
 
 stock3 = (Mapped(0x21), Mapped(0x19), Mapped(0x1A), Mapped(0x1B), Mapped(0x1C), Widgets(((0x0C, 0), (0x0B, 0))))
 cases = [
@@ -48,4 +51,16 @@ for raw in (b"\0" + header + b"WP2F\x03\x02\0\0", b"\0" + header + b"WP2F\x0e\0\
     got = asyncio.run(install.declared(Reply(raw), 0))
     flags = None if got is None else sum(bit for bit, n in names.items() if n.replace("widgetFull", "widget-full") in got)
     declared.append({"hex": raw.hex(), "flags": flags})
-print(json.dumps({"order": order, "declared": declared}, indent=1))
+stub_list = {
+    "set": [{"pages": p, "hex": encode_pages(p).hex()} for p in ([], [4, 1], [0, 1, 2, 3, 4, 5], list(range(24)))],
+    "replies": [{"hex": (b"\0" + r).hex(), "pages": decode_pages(r)}
+                for r in (b"\0", b"\x02\x07\x03", bytes([6, 1, 2, 3, 4, 5, 6]), bytes([24, *range(24)]))],
+    "bad": [b"\0\x03\x01".hex(), b"\0".hex()],
+}
+for bad in stub_list["bad"]:
+    try:
+        decode_pages(bytes.fromhex(bad)[1:])
+    except ValueError:
+        continue
+    raise AssertionError(bad)
+print(json.dumps({"order": order, "declared": declared, "stubList": stub_list}, indent=1))

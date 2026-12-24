@@ -1,11 +1,17 @@
 package tools.fmc.companion.wire
 
 // Watch apps as pages next to the face (cmf-watch-sdk docs/app-guide.md, "Page"); ported from WireKit Pages.swift.
-// From stub 41 a Watch 3 Pro runs several, one app at a time. The pages are view cards in the card list (Cards.kt), so
-// the list's order is their order. INFO with a second byte answers the header and then the app's declarations record.
+// From stub 41 a Watch 3 Pro runs several, one app at a time. On stub 41 the pages are view cards in the card list
+// (Cards.kt), so the list's order is their order and they share its 8 cards with the watch's own. From stub 42 the stub
+// keeps them apart (PAGES), one per app slot. INFO with a second byte answers the header and then the app's
+// declarations record.
 
 /** The first Watch 3 Pro stub with several pages and INFO with the declarations. */
 const val PAGES_STUB = 41L
+/** The first Watch 3 Pro stub that keeps the pages apart from the card list: any number, one per app slot. */
+const val PAGE_LIST_STUB = 42L
+/** One page per app slot at most. */
+const val MAX_PAGES = 24
 /** INFO's second byte for the declarations record. */
 private const val INFO_FEATURES = 1
 
@@ -47,4 +53,24 @@ fun CardFormat.withPages(list: CardList, slots: List<Int>): CardList? {
     val pages = slots.map { Card.View(pageView + it) }
     val cards = if (nearFaceLast) rest + pages.reversed() else pages + rest
     return if (cards.size <= CardList.MAX_CARDS) CardList(list.wrap, cards) else null
+}
+
+/** PAGES set: [1, n, the slots], nearest the face first. */
+fun encodePages(slots: List<Int>): ByteArray = bytes(1, slots.size, *slots.toIntArray())
+
+/** A PAGES reply, `status ‖ n ‖ n slots`: the pages, nearest the face first. */
+fun parsePages(r: ByteArray): List<Int> {
+    val body = check(r)
+    if (body.isEmpty() || body.size != 1 + body.u8(0)) throw InstallError.NotAPackage
+    return List(body.u8(0)) { body.u8(1 + it) }
+}
+
+/** The pages the stub keeps (stub 42), nearest the face first; every page the watch shows, also ones an older stub
+ * left in the card list. */
+suspend fun stubPages(s: Requester): List<Int> = parsePages(s.call(Cmd.PAGES, bytes(0)))
+
+/** Sets the pages (stub 42) and returns them as the watch has them now. */
+suspend fun setStubPages(s: Requester, slots: List<Int>): List<Int> {
+    require(slots.size <= MAX_PAGES && slots.toSet().size == slots.size && slots.all { it in 0 until MAX_PAGES })
+    return parsePages(s.call(Cmd.PAGES, encodePages(slots)))
 }

@@ -6,7 +6,9 @@ import Testing
 private struct PagesVectors: Decodable {
     struct Order: Decodable { let device, before: String; let pages: [Int]; let after: String?; let full: Bool? }
     struct Declared: Decodable { let hex: String; let flags: UInt8? }
-    let order: [Order], declared: [Declared]
+    struct Pages: Decodable { let hex: String; let pages: [Int] }
+    struct StubList: Decodable { let set: [Pages], replies: [Pages]; let bad: [String] }
+    let order: [Order], declared: [Declared], stubList: StubList
 }
 
 private func pagesVectors() throws -> PagesVectors {
@@ -43,4 +45,13 @@ private func pagesVectors() throws -> PagesVectors {
     #expect(f.pageSlot(.view(0x147)) == nil, "the Apps menu view is no page")
     #expect(f.pageSlot(.mapped(0x151)) == nil)
     #expect(CardFormat.pro2.pageSlot(.view(0xF9)) == 1)
+}
+
+
+@Test func stubPageListMatchesSdk() throws {
+    let v = try pagesVectors().stubList
+    for p in v.set { #expect(try encodePages(p.pages) == hex(p.hex), "\(p.pages)") }
+    for r in v.replies { #expect(try parsePages(hex(r.hex)) == r.pages, "\(r.hex)") }
+    for b in v.bad { #expect(throws: InstallError.notAPackage) { try parsePages(hex(b)) } }
+    #expect(throws: InstallError.refused(1)) { try parsePages(Data([1])) }
 }

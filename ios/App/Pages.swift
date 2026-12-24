@@ -2,9 +2,10 @@ import SwiftUI
 import WireKit
 
 // Watch apps as pages next to the face (WireKit Pages.swift): which apps have one, and their order from the face. A
-// Watch 3 Pro with stub 41 or later runs several. The pages are cards in the widget list, so this reads and writes that
-// list over the stock session, as the Widgets page does (Nothing X closed); the apps that declare a page come from a K
-// session on the same link. Edits stay on the phone until Save.
+// Watch 3 Pro with stub 41 or later runs several. From stub 42 the stub keeps them (PAGES, one per app slot), read and
+// written over K like the apps themselves. On stub 41 they are cards in the widget list, shared with the watch's own 8,
+// so this reads and writes that list over the stock session, as the Widgets page does (Nothing X closed). Edits stay
+// on the phone until Save.
 
 /// An app on the watch that can have a page.
 struct PageApp: Identifiable, Equatable {
@@ -17,8 +18,10 @@ struct PageApp: Identifiable, Equatable {
 @MainActor @Observable final class PagesModel {
     static let shared = PagesModel()
 
-    /// The list as the watch last told it; nil = not read yet.
+    /// Stub 41: the card list as the watch last told it; nil = not read yet, or a stub 42.
     private(set) var onWatch: CardList?
+    /// Stub 42: the pages the stub keeps, nearest the face first; nil = not read yet, or a stub 41.
+    private(set) var listOnWatch: [Int]?
     /// slot → app, for every app on the watch.
     private(set) var apps: [Int: PageApp] = [:]
     /// The apps that declare a page, in slot order.
@@ -30,11 +33,12 @@ struct PageApp: Identifiable, Equatable {
 
     private let format = CardFormat.of("watch_3_pro")
 
-    var onWatchOrder: [Int] { onWatch.map(format.pages) ?? [] }
-    var changed: Bool { onWatch != nil && order != onWatchOrder }
-    /// The cards that aren't pages: widget screens and stock screens.
+    var loaded: Bool { onWatch != nil || listOnWatch != nil }
+    var onWatchOrder: [Int] { listOnWatch ?? onWatch.map(format.pages) ?? [] }
+    var changed: Bool { loaded && order != onWatchOrder }
+    /// Stub 41: the cards that aren't pages, widget screens and stock screens, share the 8 with the pages.
     var others: Int { onWatch.map { $0.cards.count - format.pages($0).count } ?? 0 }
-    var hasRoom: Bool { others + order.count < format.shown }
+    var hasRoom: Bool { listOnWatch != nil ? order.count < maxPages : others + order.count < format.shown }
     /// Apps that could get a page and have none.
     var unused: [PageApp] { pageApps.filter { !order.contains($0.slot) } }
 
@@ -47,15 +51,43 @@ struct PageApp: Identifiable, Equatable {
 
     private func show(_ list: CardList) {
         onWatch = list
+        listOnWatch = nil
         order = format.pages(list)
     }
 
+    private func show(pages: [Int]) {
+        listOnWatch = pages
+        onWatch = nil
+        order = pages
+    }
+
     func read(bind: Bool) async {
-        await run(bind: bind) { session in self.show(try await session.cards(self.format)) }
+        await run(bind: bind, list: Self.current, done: { _, _ in }, stock: { session in
+            self.show(try await session.cards(self.format))
+        })
     }
 
     func save() async {
-        await run(bind: true) { session in
+        if let expected = listOnWatch {
+            let wanted = order
+            var stale = false
+            await run(bind: true, list: { session in
+                // the list on the watch first: a page added there since would be lost
+                let now = try await stubPages(session)
+                guard now == expected else { return (now, true) }
+                return (try await setStubPages(session, wanted), false)
+            }, done: { kept, changedMeanwhile in
+                stale = changedMeanwhile
+                if !changedMeanwhile && kept != wanted {
+                    self.error = String(localized: "The watch didn't keep all of it. Here is what it has now.")
+                }
+            })
+            if stale {
+                error = String(localized: "The pages were changed on the watch meanwhile. Nothing was saved: here they are as they are now.")
+            }
+            return
+        }
+        await run(bind: true, list: Self.current, done: { _, _ in }, stock: { session in
             // the list is one record: a page or widget added on the watch since would go with this write
             let now = try await session.cards(self.format)
             guard now == self.onWatch else {
@@ -70,17 +102,33 @@ struct PageApp: Identifiable, Equatable {
             let kept = try await session.setCards(sent, self.format)
             self.show(kept)
             if kept != sent { self.error = String(localized: "The watch didn't keep all of it. Here is what it has now.") }
-        }
+        })
     }
 
-    private func run(bind: Bool, _ body: @escaping @MainActor (StockSession) async throws -> Void) async {
+    /// Stub 42: the pages as the watch has them.
+    private static let current: @Sendable (KSession) async throws -> ([Int], Bool) = { session in
+        (try await stubPages(session), false)
+    }
+
+    /// Reads the apps over K, then on stub 42 runs `list` on the same K session, shows the pages it returns and hands
+    /// them to `done` (with `list`'s flag); on an older stub `stock` gets a stock session (a bind when needed and `bind`
+    /// allows it).
+    private func run(bind: Bool, list: @escaping @Sendable (KSession) async throws -> ([Int], Bool),
+                     done: @escaping @MainActor ([Int], Bool) -> Void,
+                     stock: (@MainActor (StockSession) async throws -> Void)? = nil) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
         error = nil
         do {
-            try await FaceInstall.session(bind: bind, before: { link in try await self.readApps(link) }) { session, _ in
-                try await body(session)
+            try await FaceInstall.connected { link in
+                if let (pages, flag) = try await self.readApps(link, list) {
+                    self.show(pages: pages)
+                    done(pages, flag)
+                    return
+                }
+                guard let stock else { return }
+                try await FaceInstall.session(bind: bind, on: link) { session, _ in try await stock(session) }
             }
         } catch UploadError.authFailed where !bind {
             // no usable key: reading needs a bind (a popup on the watch), which only the user's button starts
@@ -91,20 +139,24 @@ struct PageApp: Identifiable, Equatable {
         }
     }
 
-    /// The apps on the watch and which of them declare a page, over K on the stock session's link.
-    private func readApps(_ link: BLELink) async throws {
-        let found = try await KLock.shared.run { () -> [(Int, String, Bool)] in
+    /// The apps on the watch and which of them declare a page, over K; on stub 42 also `list`'s result, on the same
+    /// session (nil: an older stub, whose pages are in the card list).
+    private func readApps(_ link: BLELink, _ list: @escaping @Sendable (KSession) async throws -> ([Int], Bool))
+        async throws -> ([Int], Bool)? {
+        let (found, pages) = try await KLock.shared.run { () -> ([(Int, String, Bool)], ([Int], Bool)?) in
             let (session, state) = try await WatchModel.open(link)
-            guard let state else { return [] }
+            guard let state else { return ([], nil) }
             var found: [(Int, String, Bool)] = []
             for (slot, header) in state.apps.sorted(by: { $0.key < $1.key }) {
                 let features = try await declared(session, slot: slot)
                 found.append((slot, header.name, features?.contains(.page) == true))
             }
-            return found
+            let stubList = state.stub.model == modelWp3 && state.stub.version >= pageListStub
+            return (found, stubList ? try await list(session) : nil)
         }
         apps = Dictionary(uniqueKeysWithValues: found.map { ($0.0, PageApp(slot: $0.0, name: $0.1)) })
         pageApps = found.filter(\.2).map { PageApp(slot: $0.0, name: $0.1) }
+        return pages
     }
 
     #if DEBUG
@@ -128,7 +180,7 @@ struct PagesView: View {
 
     var body: some View {
         List {
-            if model.onWatch == nil {
+            if !model.loaded {
                 Section {
                     if model.busy {
                         HStack { Text("Reading the watch…").foregroundStyle(.secondary); Spacer(); ProgressView() }
@@ -151,7 +203,7 @@ struct PagesView: View {
                 } header: {
                     Text("From the watch face")
                 } footer: {
-                    if !model.hasRoom {
+                    if !model.hasRoom && model.listOnWatch == nil {
                         Text("The watch shows 8 screens at most, widget screens included. Remove one to add another.")
                     }
                 }
@@ -175,7 +227,7 @@ struct PagesView: View {
                 Section { Text(error).font(.footnote).foregroundStyle(.red) }
             }
         }
-        .environment(\.editMode, .constant(model.onWatch == nil ? .inactive : .active))
+        .environment(\.editMode, .constant(model.loaded ? .active : .inactive))
         .disabled(model.busy)
         .navigationTitle("Pages")
         .safeAreaInset(edge: .bottom) {
@@ -192,15 +244,15 @@ struct PagesView: View {
         .toolbar {
             if model.changed { Button("Undo") { withAnimation { model.undo() } }.disabled(model.busy) }
         }
-        .refreshable { if !model.changed { await model.read(bind: model.onWatch != nil) } }
+        .refreshable { if !model.changed { await model.read(bind: model.loaded) } }
         .task {
             #if DEBUG
             if PagesModel.demoOn {
-                if model.onWatch == nil { model.demo() }
+                if !model.loaded { model.demo() }
                 return
             }
             #endif
-            if model.onWatch == nil { await model.read(bind: false) }
+            if !model.loaded { await model.read(bind: false) }
         }
         .task { await StoreApps.shared.load() }
     }

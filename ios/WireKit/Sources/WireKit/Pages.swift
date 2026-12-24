@@ -1,12 +1,17 @@
 import Foundation
 
 // Watch apps as pages next to the face (cmf-watch-sdk docs/app-guide.md, "Page"). From stub 41 a Watch 3 Pro runs
-// several, one app at a time: the page in view has the app, the others show its name till they are swiped in. The
-// pages are view cards in the card list (Cards.swift), so the list's order is their order. The stub tells which apps
-// declare a page: INFO with a second byte answers the header and then the app's declarations record.
+// several, one app at a time: the page in view has the app, the others show its last screen till they are swiped in.
+// On stub 41 the pages are view cards in the card list (Cards.swift), so the list's order is their order and they
+// share its 8 cards with the watch's own. From stub 42 the stub keeps them apart (PAGES), one per app slot. The stub
+// tells which apps declare a page: INFO with a second byte answers the header and then the app's declarations record.
 
 /// The first Watch 3 Pro stub with several pages and INFO with the declarations.
 public let pagesStub: UInt32 = 41
+/// The first Watch 3 Pro stub that keeps the pages apart from the card list: any number, one per app slot.
+public let pageListStub: UInt32 = 42
+/// One page per app slot at most.
+public let maxPages = 24
 /// INFO's second byte for the declarations record.
 let infoFeatures: UInt8 = 1
 
@@ -60,4 +65,29 @@ extension CardFormat {
         let cards = nearFaceLast ? rest + pages.reversed() : pages + rest
         return cards.count <= CardList.maxCards ? CardList(wrap: list.wrap, cards: cards) : nil
     }
+}
+
+
+/// PAGES set: [1, n, the slots], nearest the face first.
+public func encodePages(_ slots: [Int]) -> Data {
+    Data([1, UInt8(slots.count)] + slots.map { UInt8($0) })
+}
+
+/// A PAGES reply, `status ‖ n ‖ n slots`: the pages, nearest the face first.
+public func parsePages(_ r: Data) throws -> [Int] {
+    let body = try check(r)
+    guard let n = body.first, body.count == 1 + Int(n) else { throw InstallError.notAPackage }
+    return body.dropFirst().map(Int.init)
+}
+
+/// The pages the stub keeps (stub 42), nearest the face first; every page the watch shows, also ones an older stub
+/// left in the card list.
+public func stubPages(_ s: Requester) async throws -> [Int] {
+    try parsePages(try await s.call(Cmd.pages, Data([0])))
+}
+
+/// Sets the pages (stub 42) and returns them as the watch has them now.
+public func setStubPages(_ s: Requester, _ slots: [Int]) async throws -> [Int] {
+    precondition(slots.count <= maxPages && Set(slots).count == slots.count && slots.allSatisfy { (0..<maxPages).contains($0) })
+    return try parsePages(try await s.call(Cmd.pages, encodePages(slots)))
 }

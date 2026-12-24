@@ -39,7 +39,10 @@ import tools.fmc.companion.wire.AppFeatures
 import tools.fmc.companion.wire.CardFormat
 import tools.fmc.companion.wire.CardList
 import tools.fmc.companion.wire.KSession
+import tools.fmc.companion.wire.MAX_PAGES
+import tools.fmc.companion.wire.MODEL_WP3
 import tools.fmc.companion.wire.PAGES_STUB
+import tools.fmc.companion.wire.PAGE_LIST_STUB
 import tools.fmc.companion.wire.StockSession
 import tools.fmc.companion.wire.UploadError
 import tools.fmc.companion.wire.WireError
@@ -48,12 +51,15 @@ import tools.fmc.companion.wire.setCards
 import tools.fmc.companion.wire.declared
 import tools.fmc.companion.wire.pages
 import tools.fmc.companion.wire.readLoader
+import tools.fmc.companion.wire.setStubPages
+import tools.fmc.companion.wire.stubPages
 import tools.fmc.companion.wire.withPages
 
 // Watch apps as pages next to the face (wire/Pages.kt): which apps have one, and their order from the face. A Watch 3
-// Pro with stub 41 or later runs several. The pages are cards in the widget list, so this reads and writes that list
-// over the stock session, as Widgets does (Nothing X closed); the apps that declare a page come from a K session on
-// the same link. Edits stay on the phone until Save. Port of ios/App/Pages.swift.
+// Pro with stub 41 or later runs several. From stub 42 the stub keeps them (PAGES, one per app slot), read and written
+// over K like the apps themselves. On stub 41 they are cards in the widget list, shared with the watch's own 8, so this
+// reads and writes that list over the stock session, as Widgets does (Nothing X closed). Edits stay on the phone until
+// Save. Port of ios/App/Pages.swift.
 
 /** An app on the watch that can have a page. */
 data class PageApp(val slot: Int, val name: String) {
@@ -61,8 +67,11 @@ data class PageApp(val slot: Int, val name: String) {
 }
 
 object PagesModel {
-    /** The list as the watch last told it; null = not read yet. */
+    /** Stub 41: the card list as the watch last told it; null = not read yet, or a stub 42. */
     var onWatch by mutableStateOf<CardList?>(null)
+        private set
+    /** Stub 42: the pages the stub keeps, nearest the face first; null = not read yet, or a stub 41. */
+    var listOnWatch by mutableStateOf<List<Int>?>(null)
         private set
     /** slot → app, for every app on the watch. */
     var apps by mutableStateOf<Map<Int, PageApp>>(emptyMap())
@@ -80,11 +89,12 @@ object PagesModel {
 
     private val format = CardFormat.PRO3
 
-    private val onWatchOrder get() = onWatch?.let(format::pages) ?: emptyList()
-    val changed get() = onWatch != null && order != onWatchOrder
-    /** The cards that aren't pages: widget screens and stock screens. */
+    val loaded get() = onWatch != null || listOnWatch != null
+    private val onWatchOrder get() = listOnWatch ?: onWatch?.let(format::pages) ?: emptyList()
+    val changed get() = loaded && order != onWatchOrder
+    /** Stub 41: the cards that aren't pages, widget screens and stock screens, share the 8 with the pages. */
     private val others get() = onWatch?.let { it.cards.size - format.pages(it).size } ?: 0
-    val hasRoom get() = others + order.size < format.shown
+    val hasRoom get() = if (listOnWatch != null) order.size < MAX_PAGES else others + order.size < format.shown
     /** Apps that could get a page and have none. */
     val unused get() = pageApps.filter { it.slot !in order }
 
@@ -101,13 +111,39 @@ object PagesModel {
 
     private fun show(list: CardList) {
         onWatch = list
+        listOnWatch = null
         order = format.pages(list)
     }
 
-    suspend fun read(context: Context, store: SecureStore, bind: Boolean) =
-        run(context, store, bind) { show(it.cards(format)) }
+    private fun show(pages: List<Int>) {
+        listOnWatch = pages
+        onWatch = null
+        order = pages
+    }
 
-    suspend fun save(context: Context, store: SecureStore) = run(context, store, true) { session ->
+    suspend fun read(context: Context, store: SecureStore, bind: Boolean) =
+        run(context, store, bind, list = { stubPages(it) }) { show(it.cards(format)) }
+
+    suspend fun save(context: Context, store: SecureStore) {
+        val expected = listOnWatch
+        if (expected != null) {
+            val wanted = order
+            var stale = false
+            run(context, store, true, list = { session ->
+                // the list on the watch first: a page added there since would be lost
+                val now = stubPages(session)
+                if (now != expected) now.also { stale = true } else setStubPages(session, wanted)
+            }) {}
+            when {
+                stale -> error = str(R.string.pages_changed_on_watch)
+                listOnWatch != null && listOnWatch != wanted && error == null -> error = str(R.string.widgets_not_kept)
+            }
+            return
+        }
+        saveCards(context, store)
+    }
+
+    private suspend fun saveCards(context: Context, store: SecureStore) = run(context, store, true, list = null) { session ->
         // the list is one record: a page or widget added on the watch since would go with this write
         val now = session.cards(format)
         val sent = format.withPages(now, order)?.takeIf { it.cards.size <= format.shown }
@@ -125,12 +161,18 @@ object PagesModel {
         }
     }
 
-    private suspend fun run(context: Context, store: SecureStore, bind: Boolean, body: suspend (StockSession) -> Unit) {
+    /** Reads the apps over K, then on stub 42 shows what [list] returns on the same K session; on an older stub [body]
+     * gets a stock session (a bind when needed and [bind] allows it). */
+    private suspend fun run(context: Context, store: SecureStore, bind: Boolean, list: (suspend (KSession) -> List<Int>)?,
+                            body: suspend (StockSession) -> Unit) {
         if (busy) return
         busy = true
         error = null
         try {
-            withStockSession(context, store, bind, before = { link -> readApps(link, store) }) { session, _ -> body(session) }
+            withWatchLink(context) { link ->
+                val pages = readApps(link, store, list)
+                if (pages != null) show(pages) else stockSession(link, store, bind) { session, _ -> body(session) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -144,19 +186,23 @@ object PagesModel {
         }
     }
 
-    /** The apps on the watch and which of them declare a page, over K on the stock session's link. */
-    private suspend fun readApps(link: BleLink, store: SecureStore) {
-        val found = kLock.withLock {
+    /** The apps on the watch and which of them declare a page, over K; on stub 42 also [list]'s result, on the same
+     * session (null: an older stub, whose pages are in the card list, or no [list]). */
+    private suspend fun readApps(link: BleLink, store: SecureStore, list: (suspend (KSession) -> List<Int>)?): List<Int>? {
+        val (found, pages) = kLock.withLock {
             val account = "k-${link.watchId}"
             val (session, secret) = KSession.open(link, store[account], register = false)
             store[account] = secret
-            val state = readLoader(session) ?: return@withLock emptyList()
-            state.apps.toSortedMap().map { (slot, header) ->
+            val state = readLoader(session) ?: return@withLock emptyList<Triple<Int, String, Boolean>>() to null
+            val found = state.apps.toSortedMap().map { (slot, header) ->
                 Triple(slot, header.name, (declared(session, slot) ?: 0) and AppFeatures.PAGE != 0)
             }
+            val stubList = state.stub.model == MODEL_WP3 && state.stub.version >= PAGE_LIST_STUB
+            found to if (stubList && list != null) list(session) else null
         }
         apps = found.associate { it.first to PageApp(it.first, it.second) }
         pageApps = found.filter { it.third }.map { PageApp(it.first, it.second) }
+        return pages
     }
 }
 
@@ -176,18 +222,18 @@ fun PagesScreen(app: AppModel, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val model = PagesModel
     LaunchedEffect(Unit) { StoreApps.load() }
-    LaunchedEffect(Unit) { if (model.onWatch == null) model.read(context, app.store, bind = false) }
+    LaunchedEffect(Unit) { if (!model.loaded) model.read(context, app.store, bind = false) }
     Column(Modifier.fillMaxSize()) {
         Bar(stringResource(R.string.pages), back) {
             if (model.changed) TextButton({ model.undo() }, enabled = !model.busy) { Text(stringResource(R.string.undo)) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            if (model.onWatch == null) Section(footer = stringResource(R.string.widgets_read_footer)) {
+            if (!model.loaded) Section(footer = stringResource(R.string.widgets_read_footer)) {
                 if (model.busy) Text(stringResource(R.string.reading_watch), color = Fmc.secondary)
                 else PrimaryButton(stringResource(R.string.pages_read)) { scope.launch { model.read(context, app.store, bind = true) } }
             } else {
                 Section(stringResource(R.string.pages_from_face),
-                    footer = if (model.hasRoom) null else stringResource(R.string.pages_full_footer)) {
+                    footer = if (model.hasRoom || model.listOnWatch != null) null else stringResource(R.string.pages_full_footer)) {
                     if (model.order.isEmpty()) Text(stringResource(R.string.pages_none), color = Fmc.secondary)
                     model.order.forEachIndexed { i, slot ->
                         if (i > 0) HorizontalDivider()
