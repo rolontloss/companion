@@ -101,7 +101,7 @@ import WireKit
 
     // MARK: Drawing
 
-    private static let side = CGFloat(IconPack.size)
+    nonisolated private static let side = CGFloat(IconPack.size)
 
     /// The artwork in a rounded square (corner 22% of the side) over black, 48 x 48.
     nonisolated private static func tile(artwork: UIImage) -> (UIImage, Data)? {

@@ -405,7 +405,7 @@ struct AppsTab: View {
                     } else { AppView(name: value) }
                 }
         }
-        .environment(\.push) { path.append($0) }
+        .environment(\.push, PushAction { path.append($0) })
         // the ask notification: that app's page
         .onChange(of: perms.open, initial: true) { _, name in
             guard let name, !faces else { return }
