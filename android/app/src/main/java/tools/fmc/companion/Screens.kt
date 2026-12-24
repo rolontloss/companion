@@ -168,19 +168,20 @@ class Nav {
     var firmware by mutableStateOf(false)
     var rescue by mutableStateOf(false)
     var widgets by mutableStateOf(false)
+    var appPages by mutableStateOf(false)
     var notificationIcons by mutableStateOf(false)
     /** A link to a face, and the watch runs figOS. */
     var figosLink by mutableStateOf(false)
 
     /** Back to the tab's root. */
-    fun root() { pages.clear(); signingIn = false; apps.clear(); developer = false; firmware = false; rescue = false; widgets = false; notificationIcons = false }
+    fun root() { pages.clear(); signingIn = false; apps.clear(); developer = false; firmware = false; rescue = false; widgets = false; appPages = false; notificationIcons = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun App(model: AppModel, nav: Nav) {
     val saveableStateHolder = rememberSaveableStateHolder()
-    BackHandler(nav.face != null || nav.signingIn || nav.app != null || nav.developer || nav.firmware || nav.rescue || nav.widgets || nav.notificationIcons) {
+    BackHandler(nav.face != null || nav.signingIn || nav.app != null || nav.developer || nav.firmware || nav.rescue || nav.widgets || nav.appPages || nav.notificationIcons) {
         when {
             nav.signingIn -> nav.signingIn = false
             nav.app != null -> nav.app = null
@@ -188,6 +189,7 @@ fun App(model: AppModel, nav: Nav) {
             nav.firmware -> nav.firmware = false
             nav.rescue -> nav.rescue = false
             nav.widgets -> nav.widgets = false
+            nav.appPages -> nav.appPages = false
             nav.notificationIcons -> nav.notificationIcons = false
             else -> nav.face = null
         }
@@ -222,6 +224,7 @@ fun App(model: AppModel, nav: Nav) {
                 nav.firmware -> "firmware"
                 nav.rescue -> "rescue"
                 nav.widgets -> "widgets"
+                nav.appPages -> "pages"
                 nav.notificationIcons -> "notification-icons"
                 nav.face?.startsWith("user:") == true -> "author:${nav.face}"
                 nav.face != null -> "face:${nav.face}"
@@ -237,6 +240,7 @@ fun App(model: AppModel, nav: Nav) {
                     nav.firmware -> FirmwareScreen(model) { nav.firmware = false }
                     nav.rescue -> RescueScreen(model.store) { nav.rescue = false }
                     nav.widgets -> WidgetsScreen(model) { nav.widgets = false }
+                    nav.appPages -> PagesScreen(model) { nav.appPages = false }
                     nav.notificationIcons -> NotificationIconsScreen(model) { nav.notificationIcons = false }
                     nav.face?.startsWith("user:") == true -> AuthorScreen(model, nav.face!!.removePrefix("user:"), { nav.face = it }) { nav.face = null }
                     nav.face != null -> FaceScreen(model, nav.face!!, { nav.face = "user:$it" }) { nav.face = null }
@@ -898,6 +902,15 @@ fun WatchScreen(model: AppModel, nav: Nav, signIn: () -> Unit) {
                     if (model.phase is Phase.Checked && model.loader?.figos != true) {
                         NavRow(stringResource(R.string.widgets), onClick = { nav.widgets = true }) {
                             IconTile(painterResource(R.drawable.ic_apps), Color(0xFFFB8C00))
+                        }
+                        HorizontalDivider()
+                        // apps as pages next to the face (Pages.kt); on another watch or firmware the row says why it is off
+                        val off = pagesUnavailable(model)
+                        Box(Modifier.alpha(if (off == null) 1f else 0.5f)) {
+                            NavRow(stringResource(R.string.pages), off?.let { stringResource(it) },
+                                onClick = { if (off == null) nav.appPages = true }) {
+                                IconTile(painterResource(R.drawable.ic_view_carousel), if (off == null) Color(0xFF1E88E5) else Color(0xFF9E9E9E))
+                            }
                         }
                         HorizontalDivider()
                     }

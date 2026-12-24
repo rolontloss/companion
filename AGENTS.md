@@ -11,3 +11,6 @@
   upload means, and why the app keeps no list of its own.
 - [docs/widgets.md](docs/widgets.md): the watch's widget cards: the stock command, how the Watch Pro 2 and Watch 3 Pro differ,
   the catalog and its pictures, the test vectors.
+- [docs/pages.md](docs/pages.md): apps as pages next to the watch face on a Watch 3 Pro (stub 41): the order, which apps declare a page,
+  the 8-card room.
+

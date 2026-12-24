@@ -19,6 +19,7 @@
 		29A5F0695D20CD62976866A7 /* Catalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F5480D24AD98E796060A456 /* Catalog.swift */; };
 		2B0F21FD8581E221CA8AE3B6 /* FaceInstall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 728879F0C797B91B298D9709 /* FaceInstall.swift */; };
 		354BD48DDDB72DCCD18B7068 /* Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39A58CD4A79506CB76A6D59F /* Navigation.swift */; };
+		37E36E9412A89BFE501173F2 /* Pages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9504F06E89F33E51B9CB7CAB /* Pages.swift */; };
 		38ABB8F0262BB680D34A9295 /* PhoneServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30DA1CDE26DDC84EF3446F4 /* PhoneServices.swift */; };
 		3B5D6A2DE0ED5040C869738E /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA49EF6F02E958F9DAF1FB07 /* Permissions.swift */; };
 		4362579C1277D88E3644D3B5 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AFECBF78F1324F6CD84462 /* ContentView.swift */; };
@@ -78,6 +79,7 @@
 		79E717189BB9272DA6A41F8F /* FaceLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceLinkTests.swift; sourceTree = "<group>"; };
 		835AD9304F35D07A99527346 /* WakeProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeProbe.swift; sourceTree = "<group>"; };
 		9011709E9E31B2E83D046922 /* Style.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Style.swift; sourceTree = "<group>"; };
+		9504F06E89F33E51B9CB7CAB /* Pages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages.swift; sourceTree = "<group>"; };
 		959119DD04DE62417C85273A /* CatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogView.swift; sourceTree = "<group>"; };
 		99C242508082B19E70CE410B /* Login.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Login.swift; sourceTree = "<group>"; };
 		9BF49106343EB608925B7599 /* RingtoneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingtoneView.swift; sourceTree = "<group>"; };
@@ -144,6 +146,7 @@
 				99C242508082B19E70CE410B /* Login.swift */,
 				39A58CD4A79506CB76A6D59F /* Navigation.swift */,
 				4228AE68643714E4CBFDDBE6 /* NotificationIconsView.swift */,
+				9504F06E89F33E51B9CB7CAB /* Pages.swift */,
 				DA49EF6F02E958F9DAF1FB07 /* Permissions.swift */,
 				A30DA1CDE26DDC84EF3446F4 /* PhoneServices.swift */,
 				F90CF751F2B744811AF6461E /* Rescue.swift */,
@@ -340,6 +343,7 @@
 				940E4B742A4216E736654A0A /* Login.swift in Sources */,
 				354BD48DDDB72DCCD18B7068 /* Navigation.swift in Sources */,
 				8AE83797F13EE3FF837B1C95 /* NotificationIconsView.swift in Sources */,
+				37E36E9412A89BFE501173F2 /* Pages.swift in Sources */,
 				3B5D6A2DE0ED5040C869738E /* Permissions.swift in Sources */,
 				38ABB8F0262BB680D34A9295 /* PhoneServices.swift in Sources */,
 				1D80FB73F6798157FE257CD1 /* RPCListener.swift in Sources */,

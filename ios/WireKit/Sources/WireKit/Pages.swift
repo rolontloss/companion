@@ -1,0 +1,63 @@
+import Foundation
+
+// Watch apps as pages next to the face (cmf-watch-sdk docs/app-guide.md, "Page"). From stub 41 a Watch 3 Pro runs
+// several, one app at a time: the page in view has the app, the others show its name till they are swiped in. The
+// pages are view cards in the card list (Cards.swift), so the list's order is their order. The stub tells which apps
+// declare a page: INFO with a second byte answers the header and then the app's declarations record.
+
+/// The first Watch 3 Pro stub with several pages and INFO with the declarations.
+public let pagesStub: UInt32 = 41
+/// INFO's second byte for the declarations record.
+let infoFeatures: UInt8 = 1
+
+/// What an app declares (`app_features!` in the SDK): the flags of its "WP2F" record.
+public struct AppFeatures: OptionSet, Sendable, Hashable {
+    public let rawValue: UInt8
+    public init(rawValue: UInt8) { self.rawValue = rawValue }
+    public static let widget = AppFeatures(rawValue: 1)
+    public static let page = AppFeatures(rawValue: 2)
+    public static let face = AppFeatures(rawValue: 4)
+    public static let widgetFull = AppFeatures(rawValue: 8)
+}
+
+/// `status ‖ header (64) ‖ record (8)`: the record's flags; nil for an empty slot. A record without "WP2F" is no
+/// declaration (an app built before them).
+public func parseDeclared(_ r: Data) throws -> AppFeatures? {
+    guard let s = r.first else { throw InstallError.refused(0xFF) }
+    guard s == Status.ok.rawValue else { throw InstallError.refused(s) }
+    if r.count == 1 { return nil }
+    guard r.count == 1 + headerSize + 8 else { throw InstallError.notAPackage }
+    let rec = r.suffix(8)
+    return rec.prefix(4).elementsEqual("WP2F".utf8) ? AppFeatures(rawValue: rec[rec.startIndex + 4]) : []
+}
+
+/// What the app in `slot` declares, from the watch (stub 41 on a Watch 3 Pro; an older stub refuses it).
+public func declared(_ s: Requester, slot: Int) async throws -> AppFeatures? {
+    try parseDeclared(try await s.call(Cmd.info, Data([UInt8(slot), infoFeatures])))
+}
+
+extension CardFormat {
+    /// The app slot whose page this card is.
+    public func pageSlot(_ card: Card) -> Int? {
+        guard case .view(let v) = card, v >= pageView, v < pageView + 24 else { return nil }
+        return Int(v - pageView)
+    }
+
+    /// The watch shows the list's last card next to the face on a Watch 3 Pro, its first on a Watch Pro 2.
+    var nearFaceLast: Bool { mapped }
+
+    /// The apps' pages in the order a swipe from the face shows them.
+    public func pages(_ list: CardList) -> [Int] {
+        let slots = list.cards.compactMap(pageSlot)
+        return nearFaceLast ? slots.reversed() : slots
+    }
+
+    /// The list with these pages, nearest the face first, and its other cards as they were. The pages stand together
+    /// next to the face, as the watch's own "Add page" puts them. nil: more cards than the watch takes.
+    public func withPages(_ list: CardList, _ slots: [Int]) -> CardList? {
+        let rest = list.cards.filter { pageSlot($0) == nil }
+        let pages = slots.map { Card.view(pageView + UInt16($0)) }
+        let cards = nearFaceLast ? rest + pages.reversed() : pages + rest
+        return cards.count <= CardList.maxCards ? CardList(wrap: list.wrap, cards: cards) : nil
+    }
+}

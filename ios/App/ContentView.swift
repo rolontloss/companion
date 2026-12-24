@@ -9,7 +9,7 @@ struct FMCCompanionApp: App {
     @State private var catalog = Catalog()
     // DEBUG screenshots: `-watch` opens the Watch tab, `-apps` Apps, `-app <name>` that app's page, `-directions`
     // Directions
-    @State private var tab = CommandLine.arguments.contains(where: { $0 == "-watch" || $0 == "-firmware" || $0 == "-widgets" }) ? 1
+    @State private var tab = CommandLine.arguments.contains(where: { $0 == "-watch" || $0 == "-firmware" || $0 == "-widgets" || $0 == "-pages" }) ? 1
         : CommandLine.arguments.contains(where: { $0 == "-apps" || $0 == "-app" }) ? 2
         : CommandLine.arguments.contains("-directions") ? 3 : 0
     /// The catalog's navigation: face ids. A link to a face replaces it.
@@ -133,17 +133,25 @@ struct ContentView: View {
     /// One path for every page the Watch tab pushes: links by value only, mixed link styles push twice.
     @State private var path: [Route] = Self.launchPath
 
-    enum Route: Hashable { case widgets, firmware, ringtone, notificationIcons, rescue, developer, wakeProbe, signIn }
+    enum Route: Hashable { case widgets, pages, firmware, ringtone, notificationIcons, rescue, developer, wakeProbe, signIn }
 
     // DEBUG screenshots: `-widgets <device>` opens Widgets, `-signin` Sign in, `-firmware <state>` Firmware
     private static var launchPath: [Route] {
-        CommandLine.arguments.contains("-widgets") ? [.widgets] : CommandLine.arguments.contains("-signin") ? [.signIn] : CommandLine.arguments.contains("-firmware") ? [.firmware] : []
+        CommandLine.arguments.contains("-widgets") ? [.widgets] : CommandLine.arguments.contains("-pages") ? [.pages] : CommandLine.arguments.contains("-signin") ? [.signIn] : CommandLine.arguments.contains("-firmware") ? [.firmware] : []
     }
 
     /// Why the Ringtone row is off, nil when it is on: it works on a Watch 3 Pro with the patched firmware.
     private var ringtoneUnavailable: String? {
         if watch.device != "watch_3_pro" { return String(localized: "Only on the Watch 3 Pro") }
         if watch.loader == nil { return String(localized: "Needs the patched firmware") }
+        return nil
+    }
+
+    /// Why the Pages row is off, nil when it is on: several pages need stub 41 on a Watch 3 Pro.
+    private var pagesUnavailable: String? {
+        if watch.device != "watch_3_pro" { return String(localized: "Only on the Watch 3 Pro") }
+        guard let stub = watch.loader?.stub.version else { return String(localized: "Needs the patched firmware") }
+        if stub < pagesStub { return String(localized: "Needs a newer patched firmware") }
         return nil
     }
 
@@ -173,6 +181,19 @@ struct ContentView: View {
                                 Text("Widgets")
                             }
                         }
+                        // apps as pages next to the face (PagesView); on another watch or firmware the row says why it is off
+                        NavigationLink(value: Route.pages) {
+                            HStack(spacing: 12) {
+                                SettingsIcon(symbol: "rectangle.stack.fill", color: pagesUnavailable == nil ? .blue : .gray)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Pages")
+                                    if let reason = pagesUnavailable {
+                                        Text(reason).font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                        .disabled(pagesUnavailable != nil)
                     }
                     if case .checked = watch.phase {
                         NavigationLink(value: Route.firmware) {
@@ -273,6 +294,7 @@ struct ContentView: View {
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .widgets: WidgetsView()
+                case .pages: PagesView()
                 case .firmware: FirmwareView()
                 case .ringtone: RingtoneView()
                 case .notificationIcons: NotificationIconsView()
