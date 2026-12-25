@@ -26,7 +26,7 @@ enum Cmd {
     static let dataWp3: UInt16 = 0x90A9
     /// The notification apps the stub has seen, one per request (stub 39, NotificationIcons.swift).
     static let seen: UInt16 = 0x90AA
-    /// The app pages a Watch 3 Pro stub keeps apart from the card list (stub 42, Pages.swift).
+    /// The app pages a Watch 3 Pro stub keeps apart from the card list (stub 46, Pages.swift).
     static let pages: UInt16 = 0x90AB
 }
 

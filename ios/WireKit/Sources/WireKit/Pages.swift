@@ -3,13 +3,13 @@ import Foundation
 // Watch apps as pages next to the face (cmf-watch-sdk docs/app-guide.md, "Page"). From stub 41 a Watch 3 Pro runs
 // several, one app at a time: the page in view has the app, the others show its last screen till they are swiped in.
 // On stub 41 the pages are view cards in the card list (Cards.swift), so the list's order is their order and they
-// share its 8 cards with the watch's own. From stub 42 the stub keeps them apart (PAGES), one per app slot. The stub
+// share its 8 cards with the watch's own. From stub 46 the stub keeps them apart (PAGES), one per app slot. The stub
 // tells which apps declare a page: INFO with a second byte answers the header and then the app's declarations record.
 
 /// The first Watch 3 Pro stub with several pages and INFO with the declarations.
 public let pagesStub: UInt32 = 41
 /// The first Watch 3 Pro stub that keeps the pages apart from the card list: any number, one per app slot.
-public let pageListStub: UInt32 = 42
+public let pageListStub: UInt32 = 46
 /// One page per app slot at most.
 public let maxPages = 24
 /// INFO's second byte for the declarations record.
@@ -80,13 +80,13 @@ public func parsePages(_ r: Data) throws -> [Int] {
     return body.dropFirst().map(Int.init)
 }
 
-/// The pages the stub keeps (stub 42), nearest the face first; every page the watch shows, also ones an older stub
+/// The pages the stub keeps (stub 46), nearest the face first; every page the watch shows, also ones an older stub
 /// left in the card list.
 public func stubPages(_ s: Requester) async throws -> [Int] {
     try parsePages(try await s.call(Cmd.pages, Data([0])))
 }
 
-/// Sets the pages (stub 42) and returns them as the watch has them now.
+/// Sets the pages (stub 46) and returns them as the watch has them now.
 public func setStubPages(_ s: Requester, _ slots: [Int]) async throws -> [Int] {
     precondition(slots.count <= maxPages && Set(slots).count == slots.count && slots.allSatisfy { (0..<maxPages).contains($0) })
     return try parsePages(try await s.call(Cmd.pages, encodePages(slots)))

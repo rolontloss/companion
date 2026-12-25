@@ -2,14 +2,14 @@ package tools.fmc.companion.wire
 
 // Watch apps as pages next to the face (cmf-watch-sdk docs/app-guide.md, "Page"); ported from WireKit Pages.swift.
 // From stub 41 a Watch 3 Pro runs several, one app at a time. On stub 41 the pages are view cards in the card list
-// (Cards.kt), so the list's order is their order and they share its 8 cards with the watch's own. From stub 42 the stub
+// (Cards.kt), so the list's order is their order and they share its 8 cards with the watch's own. From stub 46 the stub
 // keeps them apart (PAGES), one per app slot. INFO with a second byte answers the header and then the app's
 // declarations record.
 
 /** The first Watch 3 Pro stub with several pages and INFO with the declarations. */
 const val PAGES_STUB = 41L
 /** The first Watch 3 Pro stub that keeps the pages apart from the card list: any number, one per app slot. */
-const val PAGE_LIST_STUB = 42L
+const val PAGE_LIST_STUB = 46L
 /** One page per app slot at most. */
 const val MAX_PAGES = 24
 /** INFO's second byte for the declarations record. */
@@ -65,11 +65,11 @@ fun parsePages(r: ByteArray): List<Int> {
     return List(body.u8(0)) { body.u8(1 + it) }
 }
 
-/** The pages the stub keeps (stub 42), nearest the face first; every page the watch shows, also ones an older stub
+/** The pages the stub keeps (stub 46), nearest the face first; every page the watch shows, also ones an older stub
  * left in the card list. */
 suspend fun stubPages(s: Requester): List<Int> = parsePages(s.call(Cmd.PAGES, bytes(0)))
 
-/** Sets the pages (stub 42) and returns them as the watch has them now. */
+/** Sets the pages (stub 46) and returns them as the watch has them now. */
 suspend fun setStubPages(s: Requester, slots: List<Int>): List<Int> {
     require(slots.size <= MAX_PAGES && slots.toSet().size == slots.size && slots.all { it in 0 until MAX_PAGES })
     return parsePages(s.call(Cmd.PAGES, encodePages(slots)))

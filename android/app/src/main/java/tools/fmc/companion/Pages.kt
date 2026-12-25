@@ -56,7 +56,7 @@ import tools.fmc.companion.wire.stubPages
 import tools.fmc.companion.wire.withPages
 
 // Watch apps as pages next to the face (wire/Pages.kt): which apps have one, and their order from the face. A Watch 3
-// Pro with stub 41 or later runs several. From stub 42 the stub keeps them (PAGES, one per app slot), read and written
+// Pro with stub 41 or later runs several. From stub 46 the stub keeps them (PAGES, one per app slot), read and written
 // over K like the apps themselves. On stub 41 they are cards in the widget list, shared with the watch's own 8, so this
 // reads and writes that list over the stock session, as Widgets does (Nothing X closed). Edits stay on the phone until
 // Save. Port of ios/App/Pages.swift.
@@ -67,10 +67,10 @@ data class PageApp(val slot: Int, val name: String) {
 }
 
 object PagesModel {
-    /** Stub 41: the card list as the watch last told it; null = not read yet, or a stub 42. */
+    /** Stub 41: the card list as the watch last told it; null = not read yet, or a stub 46. */
     var onWatch by mutableStateOf<CardList?>(null)
         private set
-    /** Stub 42: the pages the stub keeps, nearest the face first; null = not read yet, or a stub 41. */
+    /** Stub 46: the pages the stub keeps, nearest the face first; null = not read yet, or a stub 41. */
     var listOnWatch by mutableStateOf<List<Int>?>(null)
         private set
     /** slot → app, for every app on the watch. */
@@ -161,7 +161,7 @@ object PagesModel {
         }
     }
 
-    /** Reads the apps over K, then on stub 42 shows what [list] returns on the same K session; on an older stub [body]
+    /** Reads the apps over K, then on stub 46 shows what [list] returns on the same K session; on an older stub [body]
      * gets a stock session (a bind when needed and [bind] allows it). */
     private suspend fun run(context: Context, store: SecureStore, bind: Boolean, list: (suspend (KSession) -> List<Int>)?,
                             body: suspend (StockSession) -> Unit) {
@@ -186,7 +186,7 @@ object PagesModel {
         }
     }
 
-    /** The apps on the watch and which of them declare a page, over K; on stub 42 also [list]'s result, on the same
+    /** The apps on the watch and which of them declare a page, over K; on stub 46 also [list]'s result, on the same
      * session (null: an older stub, whose pages are in the card list, or no [list]). */
     private suspend fun readApps(link: BleLink, store: SecureStore, list: (suspend (KSession) -> List<Int>)?): List<Int>? {
         val (found, pages) = kLock.withLock {
