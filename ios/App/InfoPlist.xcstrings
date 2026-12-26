@@ -120,30 +120,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Watch apps you allow get the weather and your town, rounded to about 10 km."
+            "value" : "Watch apps you allow get the weather and your town, rounded to about 10 km. Directions follow your route while a drive is on, also with the phone locked, to show each turn on the watch."
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Приложения для часов, которым вы разрешите, получат погоду и ваш город с точностью около 10 км."
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Застосунки для годинника, яким ви дозволите, отримають погоду й ваше місто з точністю близько 10 км."
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Las apps del reloj que permitas obtienen el tiempo y tu ciudad, redondeado a unos 10 km."
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "जिन घड़ी ऐप को आप अनुमति देंगे, उन्हें मौसम और आपका शहर मिलेगा, लगभग 10 किमी तक गोल किया हुआ।"
           }
         }

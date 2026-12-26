@@ -50,7 +50,7 @@ public struct PackageHeader: Equatable, Sendable {
     }
 }
 
-public enum InstallError: Error, Equatable {
+public enum InstallError: LocalizedError, Equatable {
     case busy, notAPackage
     /// Every one of the watch's `slots` app slots holds another app.
     case noFreeSlot(slots: Int)
@@ -61,6 +61,31 @@ public enum InstallError: Error, Equatable {
     case needsFigos
     /// A native app or loader (kind 0, 1) for a watch that runs figOS: it takes figOS apps only.
     case figosOnly
+
+    public var errorDescription: String? {
+        switch self {
+        case .busy: String(localized: "The watch is busy with an app. Go back to the watch face, then try again.")
+        case .notAPackage: String(localized: "That file isn't a watch app.")
+        case .noFreeSlot(let slots): String(localized: "All \(slots) app slots on the watch are taken. Delete an app you don't use, then try again.")
+        case .refused(let code): refusedMessage(code)
+        case .wrongModel: String(localized: "This is made for another watch model and can't run on this one.")
+        case .needsFigos: String(localized: "This app needs the figOS firmware on the watch.")
+        case .figosOnly: String(localized: "This watch runs figOS, which takes figOS apps only.")
+        }
+    }
+}
+
+/// What a stub status (`Status`) other than OK means to the owner.
+func refusedMessage(_ code: UInt8) -> String {
+    switch Status(rawValue: code) {
+    case .busy?: String(localized: "The watch is busy with an app. Go back to the watch face, then try again.")
+    case .io?: String(localized: "The watch couldn't write to its storage. Restart the watch, then try again.")
+    case .crc?, .sequence?: String(localized: "The data arrived damaged. Keep the watch next to the phone, then try again.")
+    case .full?: String(localized: "The watch's storage is full. Delete an app you don't use, then try again.")
+    case .noApp?: String(localized: "The app isn't open on the watch.")
+    case .paused?: String(localized: "The app on the watch is paused. Open it again, then try again.")
+    default: String(localized: "The watch refused it (code \(code)). Try again; if it keeps happening, restart the watch.")
+    }
 }
 
 /// The first stub that takes a package's widget icon trailer ("WP2W", cmf-watch-sdk docs/app-icons.md).
@@ -138,6 +163,12 @@ public func install(_ s: Requester, package: Data, progress: @Sendable (Double) 
             ?? (0..<slots).first(where: { used[$0] == nil }) else { throw InstallError.noFreeSlot(slots: slots) }
         slot = free
     }
+    try await send(s, file, slot: slot, model: info.model, progress: progress)
+    return slot
+}
+
+/// BEGIN, DATA… and END of one file into `slot`: an app package, or another file the stub keeps in a slot of its own.
+func send(_ s: Requester, _ file: Data, slot: Int, model: UInt8, progress: @Sendable (Double) -> Void) async throws {
     var begin = Data([UInt8(slot)])
     begin.le(UInt32(file.count))
     begin.le(crc32(file))
@@ -147,12 +178,11 @@ public func install(_ s: Requester, package: Data, progress: @Sendable (Double) 
         d.le(UInt32(off))
         let end = min(off + dataMax, file.count)
         d += file[file.startIndex + off..<file.startIndex + end]
-        let r = try check(try await s.call(info.model == modelWp3 ? Cmd.dataWp3 : Cmd.data, d))
+        let r = try check(try await s.call(model == modelWp3 ? Cmd.dataWp3 : Cmd.data, d))
         guard r.count == 4, r.le(UInt32.self, at: 0) == UInt32(end) else { throw InstallError.refused(0xFE) }
         progress(Double(end) / Double(file.count))
     }
     _ = try check(try await s.call(Cmd.end, Data([0])))
-    return slot
 }
 
 /// Removes the app in `slot` with its data (stub DELETE). `busy` while that app runs on the watch.
@@ -186,6 +216,22 @@ private func orderFields(_ p: [UInt8], at t: Int) -> Int {
 public func orderCapacity(_ package: Data) -> Int {
     let p = [UInt8](package)
     return orderTables(p).first.map { orderFields(p, at: $0 + 8) } ?? 16
+}
+
+/// The whole order after a drag in a list that shows only some of it (a search): the shown names move among the
+/// places they hold, every other name keeps its place. `from` and `to` are the list's own offsets (`onMove`).
+public func reorder(_ all: [String], shown: [String], from: IndexSet, to: Int) -> [String] {
+    // as SwiftUI's move(fromOffsets:toOffset:), which WireKit doesn't link
+    var moved = shown.enumerated().filter { !from.contains($0.offset) }.map(\.element)
+    moved.insert(contentsOf: from.map { shown[$0] }, at: to - from.count(in: 0..<to))
+    let shownSet = Set(shown)
+    // names shown but not in the order yet go after it, in the order shown
+    var order = all + shown.filter { !all.contains($0) }
+    var next = moved.makeIterator()
+    for i in order.indices where shownSet.contains(order[i]) {
+        order[i] = next.next()!
+    }
+    return order
 }
 
 /// The loader package with the Apps menu order `names` (package names, first row first) in its WP2ORDER table,

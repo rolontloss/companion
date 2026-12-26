@@ -72,7 +72,7 @@
     <!-- Watch tab -->
     <string name="downloading_update">Downloading %1$s…</string>
     <string name="update_to">Update to %1$s</string>
-    <string name="watch_footer">Keep the watch connected in Nothing X. The app only reads from it.</string>
+    <string name="watch_footer">Keep the watch connected in Nothing X.</string>
     <string name="faces_read_failed">Couldn\'t read the faces on the watch: %1$s</string>
     <string name="faces_change_failed">Couldn\'t change the faces on the watch: %1$s</string>
     <string name="delete_face_title">Delete %1$s?</string>
@@ -480,6 +480,19 @@
     <string name="widget_page">Watch page</string>
     <string name="widget_app_slot">App in slot %1$d</string>
     <string name="widgets">Widgets</string>
+    <string name="pages">Pages</string>
+    <string name="pages_read">Read the pages</string>
+    <string name="pages_from_face">From the watch face</string>
+    <string name="pages_none">No pages</string>
+    <string name="pages_apps">Apps with a page</string>
+    <string name="pages_app_slot">App %1$d</string>
+    <string name="pages_full_footer">The watch shows 8 screens at most, widget screens included. Remove one to add another.</string>
+    <string name="pages_full_save">The watch shows %1$d screens at most. Remove a page to save.</string>
+    <string name="pages_changed_on_watch">The pages were changed on the watch meanwhile. Nothing was saved: here they are as they are now.</string>
+    <string name="pages_failed">Couldn\'t reach the pages on the watch. Close Nothing X and try again. (%1$s)</string>
+    <string name="only_watch_3_pro">Only on the Watch 3 Pro</string>
+    <string name="needs_patched_firmware">Needs the patched firmware</string>
+    <string name="needs_newer_patched_firmware">Needs a newer patched firmware</string>
     <string name="widgets_read">Read the widgets</string>
     <string name="widgets_read_footer">Close Nothing X first: the watch talks to one app at a time here. If the watch asks to pair, confirm it there.</string>
     <string name="widgets_save">Save to the watch</string>
@@ -506,4 +519,24 @@
     <string name="widget_daily">Daily goals</string>
     <string name="widgets_left">Move left</string>
     <string name="widgets_right">Move right</string>
+    <string name="notif_icons_title">Notification Icons</string>
+    <string name="notif_icons_own">Your watch shows its own icon on every notification.</string>
+    <string name="notif_icons_on">Notifications on your watch show the icons of these apps.</string>
+    <string name="notif_icons_sending">Putting the icons on the watch.</string>
+    <string name="notif_icons_needs_firmware">Needs newer firmware. Update it on the Firmware page.</string>
+    <string name="notif_icons_empty">No apps yet. An app shows up here after the watch shows one of its notifications.</string>
+    <string name="notif_icons_footer">Icons and names come from the apps on this phone. The list of apps stays on this phone and the watch.</string>
+    <string name="notif_icons_not_on_phone">Not on this phone</string>
+    <string name="notif_icons_new">New</string>
+    <string name="notif_icons_install">Put Icons on the Watch</string>
+    <string name="notif_icons_update">Update Icons on the Watch</string>
+    <string name="notif_icons_remove">Remove Icons from the Watch</string>
+    <string name="notif_icons_read_failed">Couldn\'t read the watch: %1$s</string>
+    <string name="notif_icons_send_failed">Couldn\'t send the icons: %1$s</string>
+    <string name="notif_icons_remove_failed">Couldn\'t remove the icons: %1$s</string>
+    <string name="notif_icons_collision">Two of these apps can\'t be told apart on the watch. Their icons weren\'t sent.</string>
+    <plurals name="notif_icons_missing">
+        <item quantity="one">%1$d app doesn\'t have its icon on the watch yet.</item>
+        <item quantity="other">%1$d apps don\'t have their icon on the watch yet.</item>
+    </plurals>
 </resources>

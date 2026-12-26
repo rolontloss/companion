@@ -118,8 +118,8 @@ import WireKit
     func loaderUpdate(_ state: LoaderState?) -> Bool {
         // figOS takes no App Loader (and no native apps): its apps are WebAssembly, installed through figOS
         if ownLoader || state?.figos == true { return false }
-        // the store's loader with the phone's app order in it: that is what Update installs
-        guard let state, let pkg = check?.loaderPackage, let want = parseHeader(AppOrder.shared.patched(pkg)) else { return false }
+        // the store's loader with the order the watch has in it: an order waiting on the phone is no loader update
+        guard let state, let pkg = check?.loaderPackage, let want = parseHeader(AppOrder.shared.patchedAsOnWatch(pkg)) else { return false }
         return state.loader?.crc != want.crc
     }
 
@@ -329,7 +329,7 @@ import WireKit
     }
 
     /// One K session of its own; the services' listener holds K, so it is off meanwhile.
-    private static func k<T: Sendable>(_ body: @escaping @Sendable (KSession) async throws -> T) async throws -> T {
+    static func k<T: Sendable>(_ body: @escaping @Sendable (KSession) async throws -> T) async throws -> T {
         RPCListener.shared.stop()
         defer { RPCListener.shared.resume() }
         let link = BLELink()
@@ -352,6 +352,7 @@ import WireKit
             try await Self.install(pkg) { p in Task { @MainActor in self.loaderProgress = p } }
             DevLog.shared.log("App Loader installed (crc \(String(format: "%08x", parseHeader(pkg)?.crc ?? 0)))")
             Analytics.track("loader_installed")
+            AppOrder.shared.sentWithLoader()
             await watch.check()
         } catch InstallError.busy {
             // stub 6 takes the install behind a page and reloads it there (cmf-watch-sdk docs/abi-1.4.md): busy is

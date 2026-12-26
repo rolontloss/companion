@@ -8,7 +8,15 @@ import WireKit
 extension EnvironmentValues {
     /// Opens a page of the Apps tab's stack. A NavigationLink in a List row gets the row's chevron and takes the
     /// whole row's tap: the front page's banner, See All and tiles are buttons that push instead.
-    @Entry var push: (String) -> Void = { _ in }
+    @Entry var push = PushAction { _ in }
+}
+
+/// The Apps tab's `push`. Equal to any other: it always appends to that tab's one stack, so a new closure on each
+/// update changes nothing for the pages that read it (a bare closure can't be compared, and would redraw them all).
+struct PushAction: Equatable {
+    let run: (String) -> Void
+    func callAsFunction(_ page: String) { run(page) }
+    static func == (_: Self, _: Self) -> Bool { true }
 }
 
 /// The front page: rows of the tab's List with no background, so the tab keeps one List (search, refresh, the picker).

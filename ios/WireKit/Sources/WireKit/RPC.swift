@@ -6,16 +6,24 @@ import Foundation
 
 public enum RPCStatus: UInt8, Error, Sendable {
     case ok = 0, badRequest, denied, unavailable, ask, tooLarge
+    /// Home: only with the companion on screen; a write waits for a tap on the phone's notification.
+    case openPhone
+    /// Home: a write went out and no word came back in time.
+    case unknown
 }
 
 public enum RPCMethod {
     public static let reminders: UInt8 = 0x11, reminderDone: UInt8 = 0x12, reminderLists: UInt8 = 0x13
     public static let caps: UInt8 = 0x01, calendar: UInt8 = 0x10, location: UInt8 = 0x20, weather: UInt8 = 0x30
     public static let http: UInt8 = 0x40, httpRequest: UInt8 = 0x41, notifications: UInt8 = 0x50
+    /// Speech to text on the phone itself (docs/miniapp-rpc.md, `audio.transcribe`): a stream of chunks.
+    public static let audio: UInt8 = 0x42
     public static let storageGet: UInt8 = 0x60, storagePut: UInt8 = 0x61, storageDelete: UInt8 = 0x62
     public static let battery: UInt8 = 0x70, notify: UInt8 = 0x51
     public static let media: UInt8 = 0x80, mediaControl: UInt8 = 0x81
     public static let jobSet: UInt8 = 0x90, jobDelete: UInt8 = 0x91
+    public static let homeRooms: UInt8 = 0xA0, homeControls: UInt8 = 0xA1, homeScenes: UInt8 = 0xA2
+    public static let homeSet: UInt8 = 0xA3, homeScene: UInt8 = 0xA4
     /// No cap: in `caps` always, after the others.
     public static let free: [UInt8] = [storageGet, storagePut, storageDelete, battery, jobSet, jobDelete]
     /// Methods whose request comes in parts (`index ‖ total ‖ chunk`).
@@ -25,6 +33,9 @@ public enum RPCMethod {
 /// What the phone keeps between requests: the parts of a request not joined yet, and each package's store.
 @MainActor public final class RPCState {
     public let parts = RequestParts()
+    public let audio = AudioStreams()
+    fileprivate var noteStreams: [String: (id: UInt8, operation: Data, note: Data)] = [:]
+    fileprivate var finishingNotes: Set<Data> = []
     public let storage: KeyValueStore
     public var now: () -> Date = { .now }
     private var notified: [String: Date] = [:]
@@ -333,10 +344,27 @@ public struct HTTPHeader: Codable, Hashable, Sendable {
 /// The user's headers, plus `Content-Type: application/json` for a body that starts with `{` or `[` when they set
 /// none.
 public func requestHeaders(_ user: [HTTPHeader], body: Data) -> [HTTPHeader] {
-    let named = user.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+    let named = user.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty && !$0.name.hasPrefix("$") }
     guard let first = body.first, first == UInt8(ascii: "{") || first == UInt8(ascii: "["),
           !named.contains(where: { $0.name.lowercased() == "content-type" }) else { return named }
     return named + [HTTPHeader(name: "Content-Type", value: "application/json")]
+}
+
+/// `call` with each of the host's secrets (rows named `$name`, `settingsSecret`) in place of `$name$`: percent-encoded
+/// in the address, as is in the body. A watch app writes `key=$key$` and never holds the key, which stays on the
+/// phone. Only the secrets saved for the call's own host are used. nil: the filled address goes to another host.
+public func withSecrets(_ call: HTTPCall, _ user: [HTTPHeader]) -> HTTPCall? {
+    let secrets = user.filter { $0.name.count > 1 && $0.name.hasPrefix("$") }
+    guard !secrets.isEmpty else { return call }
+    let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    var url = call.url.absoluteString, body = call.body.isEmpty ? nil : String(data: call.body, encoding: .utf8)
+    for s in secrets {
+        let mark = s.name + "$"
+        url = url.replacingOccurrences(of: mark, with: s.value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")
+        body = body?.replacingOccurrences(of: mark, with: s.value)
+    }
+    guard let u = URL(string: url), u.host?.lowercased() == call.host else { return nil }
+    return HTTPCall(method: call.method, url: u, body: body.map { Data($0.utf8) } ?? call.body)
 }
 
 /// Joins the parts of `http.request` (`index:u8 ‖ total:u8 ‖ chunk`), one open request per package.
@@ -440,6 +468,12 @@ public func notificationRecord(_ n: PhoneNotification, show: Bool) -> Data {
     func weather() async throws -> (now: WeatherNow, hours: WeatherHours?, days: [WeatherDay])
     /// http.get and http.request, with the user's headers and the cookie jar of (package, host).
     func http(_ call: HTTPCall, package: String) async throws -> (code: Int, body: Data)
+    /// audio.transcribe's `finish`: the phone's own speech recognizer, on the device only; the audio never leaves it.
+    func transcribe(_ package: String, samples: [Int16]) async throws -> String
+    func browseNotes(_ args: Data) async throws -> [Data]
+    func startNote(_ note: Data?) async throws -> (operation: Data, note: Data)
+    func noteResult(_ operation: Data) async throws -> NoteResult?
+    func commitNote(_ operation: Data, note: Data, text: String) async throws -> NoteResult
     /// Parts, stores: one per phone.
     var state: RPCState { get }
     func notifications(limit: Int) async throws -> [PhoneNotification]
@@ -456,6 +490,56 @@ public func notificationRecord(_ n: PhoneNotification, show: Bool) -> Data {
     /// job.set: keeps it (replacing the package's job with that id) for the scheduler.
     func saveJob(_ package: String, _ job: RefreshJob)
     func deleteJob(_ package: String, _ id: Int)
+    /// Home (iOS): the primary home's rooms with a control, the controls of one, its scenes. OPEN_PHONE when
+    /// nothing is loaded and the companion isn't on screen.
+    func homeRooms() async throws -> (HomeState, [HomeRoom])
+    func homeControls(room: UInt16) async throws -> (HomeState, [HomeControl])
+    func homeScenes() async throws -> (HomeState, [HomeScene])
+    /// What the dispatcher checks before a write: is it there, is it secure. nil: no such id.
+    func homeControl(_ id: UInt16) -> HomeControl?
+    func homeScene(_ id: UInt16) -> HomeScene?
+    /// The write, and the control as it is after it. OPEN_PHONE (a notification does it on a tap), UNAVAILABLE (it
+    /// didn't happen), UNKNOWN (no answer in 5 s).
+    func homeSet(_ id: UInt16, _ write: HomeWrite, package: String) async throws -> (HomeState, HomeControl)
+    func homeRun(_ id: UInt16, package: String) async throws -> HomeState
+}
+
+/// A phone without Home (Android's port, tests): every Home method is UNAVAILABLE.
+public extension RPCHost {
+    func homeRooms() async throws -> (HomeState, [HomeRoom]) { throw RPCStatus.unavailable }
+    func homeControls(room: UInt16) async throws -> (HomeState, [HomeControl]) { throw RPCStatus.unavailable }
+    func homeScenes() async throws -> (HomeState, [HomeScene]) { throw RPCStatus.unavailable }
+    func homeControl(_ id: UInt16) -> HomeControl? { nil }
+    func homeScene(_ id: UInt16) -> HomeScene? { nil }
+    func homeSet(_ id: UInt16, _ write: HomeWrite, package: String) async throws -> (HomeState, HomeControl) {
+        throw RPCStatus.unavailable
+    }
+    func homeRun(_ id: UInt16, package: String) async throws -> HomeState { throw RPCStatus.unavailable }
+}
+
+public struct NoteResult: Sendable {
+    public let note: Data
+    public let pending: Bool
+    public let text: String
+
+    public init(note: Data, pending: Bool, text: String) {
+        self.note = note
+        self.pending = pending
+        self.text = text
+    }
+
+    var records: [Data] {
+        [Data([pending ? 1 : 0]) + note] + transcriptRecords(text, maxRecords: transcriptMaxRecords - 1)
+    }
+}
+
+public extension RPCHost {
+    /// A phone with no speech recognizer for apps answers UNAVAILABLE.
+    func transcribe(_ package: String, samples: [Int16]) async throws -> String { throw RPCStatus.unavailable }
+    func browseNotes(_ args: Data) async throws -> [Data] { throw RPCStatus.badRequest }
+    func startNote(_ note: Data?) async throws -> (operation: Data, note: Data) { throw RPCStatus.badRequest }
+    func noteResult(_ operation: Data) async throws -> NoteResult? { nil }
+    func commitNote(_ operation: Data, note: Data, text: String) async throws -> NoteResult { throw RPCStatus.unavailable }
 }
 
 /// The reply messages to one message from the app in `package`'s slot; nil when it is not a request.
@@ -506,6 +590,10 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         if g.contains(where: { $0.key.hasPrefix("http:") && $0.value }) { ids += [RPCMethod.http, RPCMethod.httpRequest] }
         if host.notificationsAvailable, on("notifications") { ids.append(RPCMethod.notifications) }
         if on("notify") { ids.append(RPCMethod.notify) }
+        if on("home") {
+            ids += [RPCMethod.homeRooms, RPCMethod.homeControls, RPCMethod.homeScenes, RPCMethod.homeSet, RPCMethod.homeScene]
+        }
+        if on("speech") { ids.append(RPCMethod.audio) }
         ids += RPCMethod.free
         return ids.isEmpty ? [] : [Data(ids)]
     case RPCMethod.calendar:
@@ -558,6 +646,94 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         try permit("http:\(call.host)")
         let r = try await host.http(call, package: package)
         return try httpRecords(code: r.code, body: r.body)
+    case RPCMethod.audio:
+        let audio = host.state.audio
+        guard let step = a.first else { throw RPCStatus.badRequest }
+        switch step {
+        case 6, 7, 8, 9:
+            guard package == "dictate" else { throw RPCStatus.badRequest }
+            try permit("speech")
+            return try await host.browseNotes(args)
+        case 4:
+            guard package == "dictate", a.count == 2 || a.count == 18, a[1] == 1 else { throw RPCStatus.badRequest }
+            try permit("speech")
+            let stream = try await host.startNote(a.count == 18 ? Data(a.dropFirst(2)) : nil)
+            host.state.noteStreams[package] = (id, stream.operation, stream.note)
+            audio.start(package, id: id)
+            return [stream.operation]
+        case 0:
+            guard a.count == 2, a[1] == 1 else { throw RPCStatus.badRequest }
+            try permit("speech")
+            host.state.noteStreams.removeValue(forKey: package)
+            audio.start(package, id: id)
+            return []
+        case 1:
+            // chunks get no reply; one for a stream that is not open with this id is ignored
+            guard audio.isOpen(package, id: id) else { return nil }
+            guard a.count >= 4 else {
+                audio.drop(package, id: id)
+                throw RPCStatus.badRequest
+            }
+            let seq = UInt16(a[1]) | UInt16(a[2]) << 8
+            try audio.chunk(package, id: id, seq: seq, block: Data(a[3...]))
+            return nil
+        case 2, 5:
+            guard step == 2 ? a.count == 1 : (package == "dictate" && a.count == 17) else { throw RPCStatus.badRequest }
+            try permit("speech")
+            let operation = step == 5 ? Data(a.dropFirst()) : nil
+            if let operation {
+                guard host.state.finishingNotes.insert(operation).inserted else { throw RPCStatus.unavailable }
+            }
+            defer { if let operation { host.state.finishingNotes.remove(operation) } }
+            let note: Data?
+            let audioID: UInt8
+            if let operation {
+                if let result = try await host.noteResult(operation) { return result.records }
+                guard let stream = host.state.noteStreams[package],
+                      stream.operation == operation else { throw RPCStatus.badRequest }
+                note = stream.note
+                audioID = stream.id
+                if let records = audio.cached(package, id: audioID) { return records }
+            } else {
+                guard host.state.noteStreams[package]?.id != id else { throw RPCStatus.badRequest }
+                if let records = audio.cached(package, id: id) { return records }
+                note = nil
+                audioID = id
+            }
+            guard let open = audio.pending(package, id: audioID) else { throw RPCStatus.badRequest }
+            guard open.samples >= audioSamplesMin else {
+                audio.drop(package, id: audioID)
+                throw RPCStatus.badRequest
+            }
+            var samples: [Int16] = []
+            samples.reserveCapacity(open.samples)
+            for block in open.blocks {
+                guard let decoded = decodeADPCM(block) else {
+                    audio.drop(package, id: audioID)
+                    throw RPCStatus.badRequest
+                }
+                samples.append(contentsOf: decoded)
+            }
+            let text = try await host.transcribe(package, samples: samples)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let records: [Data]
+            if let operation, let note, !text.isEmpty {
+                records = try await host.commitNote(operation, note: note, text: text).records
+            } else {
+                records = transcriptRecords(text)
+            }
+            if operation == nil || host.state.noteStreams[package]?.operation == operation {
+                audio.finish(package, id: audioID, records: records)
+            }
+            return records
+        case 3:
+            guard a.count == 1 else { throw RPCStatus.badRequest }
+            host.state.noteStreams.removeValue(forKey: package)
+            audio.cancel(package)
+            return []
+        default:
+            throw RPCStatus.badRequest
+        }
     case RPCMethod.storageGet:
         let key = try storageKey(args)
         host.state.storage.noteRead(package, key)
@@ -584,6 +760,45 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         guard a.count == 1 else { throw RPCStatus.badRequest }
         host.deleteJob(package, Int(a[0]))
         return []
+    case RPCMethod.homeRooms:
+        guard a.isEmpty else { throw RPCStatus.badRequest }
+        try permit("home")
+        let show = host.showText(package), (st, rooms) = try await host.homeRooms()
+        return homeAnswer(st, hidden: !show, rooms.map { homeRoomRecord($0, show: show) })
+    case RPCMethod.homeControls:
+        guard a.count == 2 else { throw RPCStatus.badRequest }
+        try permit("home")
+        let show = host.showText(package), (st, controls) = try await host.homeControls(room: args.le(UInt16.self, at: 0))
+        return homeAnswer(st, hidden: !show, controls.map { homeControlRecord($0, show: show) })
+    case RPCMethod.homeScenes:
+        guard a.isEmpty else { throw RPCStatus.badRequest }
+        try permit("home")
+        let show = host.showText(package), (st, scenes) = try await host.homeScenes()
+        return homeAnswer(st, hidden: !show, scenes.map { homeSceneRecord($0, show: show) })
+    case RPCMethod.homeSet:
+        guard let (cid, write, confirm) = parseHomeSet(args) else { throw RPCStatus.badRequest }
+        try permit("home")
+        guard let c = host.homeControl(cid) else { throw RPCStatus.badRequest }
+        switch write {
+        case .power: guard c.switchable else { throw RPCStatus.badRequest }
+        case .level: guard c.level != nil else { throw RPCStatus.badRequest }
+        }
+        if c.secure {
+            guard confirm else { throw RPCStatus.badRequest }
+            try permit("home.secure")
+        }
+        let show = host.showText(package), (st, after) = try await host.homeSet(cid, write, package: package)
+        return homeAnswer(st, hidden: !show, [homeControlRecord(after, show: show)])
+    case RPCMethod.homeScene:
+        guard let (sid, confirm) = parseHomeScene(args) else { throw RPCStatus.badRequest }
+        try permit("home")
+        guard let scene = host.homeScene(sid) else { throw RPCStatus.badRequest }
+        if scene.secure {
+            guard confirm else { throw RPCStatus.badRequest }
+            try permit("home.secure")
+        }
+        let st = try await host.homeRun(sid, package: package)
+        return homeAnswer(st, hidden: !host.showText(package), [])
     case RPCMethod.media, RPCMethod.mediaControl:
         // iOS can't read or drive other apps' players (docs/miniapp-rpc.md)
         throw RPCStatus.unavailable

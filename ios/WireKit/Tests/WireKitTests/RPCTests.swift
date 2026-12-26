@@ -49,8 +49,16 @@ struct RPCVectors: Decodable {
         struct In: Decodable { let age_min: Int, app: String, text: String, show: Bool }
         let `in`: In; let hex: String
     }
+    struct Audio: Decodable {
+        struct NoteMode: Decodable { let operation, start, append, finish, pending: String }
+        let noteMode: NoteMode
+        struct Adpcm: Decodable { let note: String; let pcm: String; let block: String; let decoded: String }
+        struct Transcript: Decodable { let note: String; let text: String; let records: [String] }
+        let adpcm: [Adpcm]; let transcript: [Transcript]
+    }
     struct Reply: Decodable { let id: UInt8; let status: UInt8; let records: [String]; let messages: [String] }
     let requests: [Req]
+    let audio: Audio
     let utf8_cut: [Cut]
     let calendar: [Cal]
     let calendar_dates: [CalDate]
@@ -291,6 +299,23 @@ private let rv = RPCVectors.shared
     let mine = HTTPHeader(name: "content-type", value: "text/plain")
     #expect(requestHeaders([mine], body: Data("{}".utf8)) == [mine], "the user's own Content-Type wins")
     #expect(requestHeaders([HTTPHeader(name: " ", value: "x")], body: Data()) == [], "unnamed rows dropped")
+    #expect(requestHeaders([auth, HTTPHeader(name: "$key", value: "k")], body: Data()) == [auth], "a secret is no header")
+}
+
+// The same cases in Android's RpcTest.
+@Test func rpcSecrets() throws {
+    let key = HTTPHeader(name: "$key", value: "a+b/c=")
+    let get = HTTPCall(method: "GET", url: URL(string: "https://api.example.com/v1/$key$/x?key=$key$&n=1")!)
+    let got = try #require(withSecrets(get, [key]))
+    #expect(got.url.absoluteString == "https://api.example.com/v1/a%2Bb%2Fc%3D/x?key=a%2Bb%2Fc%3D&n=1")
+    let post = HTTPCall(method: "POST", url: URL(string: "https://api.example.com/q")!, body: Data(#"{"token":"$key$"}"#.utf8))
+    #expect(try #require(withSecrets(post, [key])).body == Data(#"{"token":"a+b/c="}"#.utf8), "as is in a body")
+    #expect(withSecrets(get, []) == get)
+    #expect(withSecrets(get, [HTTPHeader(name: "X-Key", value: "v")]) == get, "headers fill nothing")
+    let other = HTTPCall(method: "GET", url: URL(string: "https://api.example.com/?k=$other$")!)
+    #expect(withSecrets(other, [key]) == other, "an unknown name stays")
+    let moved = HTTPCall(method: "GET", url: URL(string: "https://$h$/x")!)
+    #expect(withSecrets(moved, [HTTPHeader(name: "$h", value: "evil.example")]) == nil, "never to another host")
 }
 
 @Test func rpcReplies() {
@@ -334,6 +359,34 @@ private let rv = RPCVectors.shared
         calls.append(call)
         return (200, Data("ok".utf8))
     }
+    var heard: [[Int16]] = []
+    var transcript = "hello"
+    var transcribeError: RPCStatus?
+    func transcribe(_ package: String, samples: [Int16]) async throws -> String {
+        heard.append(samples)
+        if let transcribeError { throw transcribeError }
+        return transcript
+    }
+    var browsed: [Data] = []
+    func browseNotes(_ args: Data) async throws -> [Data] {
+        browsed.append(args)
+        return [Data([0, 0, 0, 0])]
+    }
+    var operations: [Data: NoteResult] = [:]
+    var operation = Data(repeating: 4, count: 16)
+
+    func startNote(_ note: Data?) async throws -> (operation: Data, note: Data) {
+        (operation, note ?? operation)
+    }
+
+    func noteResult(_ operation: Data) async throws -> NoteResult? { operations[operation] }
+
+    func commitNote(_ operation: Data, note: Data, text: String) async throws -> NoteResult {
+        let result = NoteResult(note: note, pending: true, text: text)
+        operations[operation] = result
+        return result
+    }
+
     func notifications(limit: Int) async throws -> [PhoneNotification] { [] }
     func battery() async throws -> (level: Int, charging: Bool) { (57, true) }
     var alerts: [PhoneAlert] = []
@@ -357,6 +410,16 @@ private func ask(_ host: FakeHost, _ m: Data, package: String? = "weather.app",
                  deadline: Duration = .seconds(7)) async -> (RPCStatus, [Data])? {
     guard let r = await answer(m, package: package, host: host, deadline: deadline) else { return nil }
     return (RPCStatus(rawValue: r[0][4])!, r[0][7...].isEmpty && r[0][6] == 0 ? [] : r.map { Data($0.dropFirst(7)) })
+}
+
+@Test @MainActor func browseStep9RoutesOnlyForDictate() async throws {
+    let h = FakeHost()
+    h.given["dictate"] = ["speech": true]
+    h.given["other"] = ["speech": true]
+    let req = call(RPCMethod.audio, [9, 0, 0, 0, 0])
+    #expect(await ask(h, req, package: "other")?.0 == .badRequest)
+    #expect(await ask(h, req, package: "dictate")?.0 == .ok)
+    #expect(h.browsed.last?.first == 9)
 }
 
 @Test @MainActor func rpcAsksDeniesAndRuns() async throws {
@@ -439,6 +502,127 @@ private func ask(_ host: FakeHost, _ m: Data, package: String? = "weather.app",
     #expect(await answer(a, package: "weather.app", host: h) == [])
     #expect(await answer(a, package: "other.app", host: h) == [])
     #expect(await ask(h, b)?.0 == .ok)
+}
+
+
+private func samples(_ d: Data) -> [Int16] {
+    (0..<(d.count / 2)).map { Int16(bitPattern: UInt16(d[2 * $0]) | UInt16(d[1 + 2 * $0]) << 8) }
+}
+
+@Test func rpcAudioVectors() {
+    let a = rv.audio
+    for v in a.adpcm {
+        #expect(decodeADPCM(hex(v.block)) == samples(hex(v.decoded)), "\(v.note)")
+    }
+    #expect(decodeADPCM(Data([0, 0, 0])) == nil && decodeADPCM(Data([0, 0, 89, 0, 0])) == nil, "short or bad index")
+    for v in a.transcript { #expect(transcriptRecords(v.text) == v.records.map(hex), "\(v.note)") }
+}
+
+@Test @MainActor func rpcAudioDispatch() async throws {
+    let h = FakeHost()
+    let block = hex(rv.audio.adpcm[0].block)
+    let pkg = "dictate.app"
+    func chunk(_ seq: UInt16, _ b: Data, id: UInt8) -> Data {
+        call(RPCMethod.audio, [1, UInt8(seq & 0xFF), UInt8(seq >> 8)] + Array(b), id: id)
+    }
+    func start(_ id: UInt8) -> Data { call(RPCMethod.audio, [0, 1], id: id) }
+    func finish(_ id: UInt8) -> Data { call(RPCMethod.audio, [2], id: id) }
+
+    // a chunk with no open stream is ignored; start asks for speech
+    #expect(await answer(chunk(220, block, id: 2), package: pkg, host: h) == [])
+    #expect(await ask(h, start(1), package: pkg)?.0 == .ask)
+    #expect(h.asked == ["\(pkg) speech"])
+    h.given[pkg] = ["speech": true]
+    #expect(await ask(h, start(1), package: pkg)?.0 == .ok)
+    #expect(await ask(h, call(RPCMethod.audio, [0, 2], id: 1), package: pkg)?.0 == .badRequest, "format 1 only")
+    #expect(await ask(h, start(1), package: pkg)?.0 == .ok)
+    #expect(await answer(chunk(0, block, id: 1), package: pkg, host: h) == [])
+    #expect(await answer(chunk(1, block, id: 9), package: pkg, host: h) == [], "not the open id")
+    #expect(await ask(h, chunk(2, Data([0, 0, 89, 0, 0]), id: 1), package: pkg)?.0 == .badRequest, "index over 88")
+    #expect(await ask(h, finish(1), package: pkg)?.0 == .badRequest, "the bad chunk dropped the stream")
+    #expect(await ask(h, finish(1), package: pkg)?.0 == .badRequest, "no stream")
+
+    // under 1 s is refused and dropped
+    #expect(await ask(h, start(3), package: pkg)?.0 == .ok)
+    for i in 0..<8 { #expect(await answer(chunk(UInt16(i), block, id: 3), package: pkg, host: h) == []) }
+    #expect(await ask(h, finish(3), package: pkg)?.0 == .badRequest)
+    #expect(await ask(h, finish(3), package: pkg)?.0 == .badRequest)
+
+    // a full stream: 35 blocks of 234 samples = 8190
+    #expect(await ask(h, start(4), package: pkg)?.0 == .ok)
+    for i in 0..<35 { #expect(await answer(chunk(UInt16(i), block, id: 4), package: pkg, host: h) == []) }
+    let r = try #require(await ask(h, finish(4), package: pkg))
+    #expect(r.0 == .ok && r.1 == transcriptRecords("hello"))
+    #expect(h.heard.count == 1)
+    let decoded = decodeADPCM(block)!
+    #expect(h.heard[0] == (0..<35).flatMap { _ in decoded }, "8 kHz mono samples in order")
+    // a repeated finish returns the cached transcript without another upload
+    #expect(await ask(h, finish(4), package: pkg)?.1 == transcriptRecords("hello"))
+    #expect(h.heard.count == 1)
+    // a new start drops both the open stream and the cached transcript
+    #expect(await ask(h, start(5), package: pkg)?.0 == .ok)
+    #expect(await ask(h, finish(4), package: pkg)?.0 == .badRequest)
+
+    // an upload error leaves the stream open for a retry
+    #expect(await ask(h, start(6), package: pkg)?.0 == .ok)
+    for i in 0..<35 { #expect(await answer(chunk(UInt16(i), block, id: 6), package: pkg, host: h) == []) }
+    h.transcribeError = .unavailable
+    #expect(await ask(h, finish(6), package: pkg)?.0 == .unavailable)
+    h.transcribeError = nil
+    #expect(await ask(h, finish(6), package: pkg)?.0 == .ok)
+    #expect(h.heard.count == 3)
+
+    // the transcript becomes records; the key question is per package
+    h.transcript = "one two"
+    #expect(await ask(h, start(7), package: pkg)?.0 == .ok)
+    for i in 0..<35 { #expect(await answer(chunk(UInt16(i), block, id: 7), package: pkg, host: h) == []) }
+    #expect(await ask(h, finish(7), package: pkg)?.1 == transcriptRecords("one two"))
+    #expect(await ask(h, call(RPCMethod.caps), package: pkg)?.1 == [Data([RPCMethod.audio]) + storageIDs])
+    h.given["other.app"] = ["speech": false]
+    #expect(await ask(h, start(10), package: "other.app")?.0 == .denied)
+    h.given["other.app"] = nil
+    #expect(await ask(h, start(11), package: "other.app")?.0 == .ask)
+
+    // cancel clears the open stream and the cached transcript
+    #expect(await ask(h, start(8), package: pkg)?.0 == .ok)
+    #expect(await ask(h, call(RPCMethod.audio, [3], id: 8), package: pkg)?.0 == .ok)
+    #expect(await ask(h, finish(8), package: pkg)?.0 == .badRequest)
+    #expect(await answer(chunk(0, block, id: 8), package: pkg, host: h) == [], "cancelled: ignored")
+    #expect(await ask(h, call(RPCMethod.audio, [3, 0], id: 8), package: pkg)?.0 == .badRequest, "cancel takes no args")
+
+    // 60 s is the cap: 2052 blocks of 234 samples is 480168
+    #expect(await ask(h, start(9), package: pkg)?.0 == .ok)
+    for i in 0..<2051 {
+        #expect(await answer(chunk(UInt16(i % 65536), block, id: 9), package: pkg, host: h) == [])
+    }
+    #expect(await ask(h, chunk(2051, block, id: 9), package: pkg)?.0 == .tooLarge)
+    #expect(await ask(h, finish(9), package: pkg)?.0 == .badRequest, "dropped after TOO_LARGE")
+}
+
+@Test @MainActor func noteModeReplaysAfterRecreatingTheHost() async throws {
+    let host = FakeHost()
+    let package = "dictate"
+    host.given[package] = ["speech": true]
+    let block = Data(repeating: 0, count: 120)
+    let noteMode = rv.audio.noteMode
+    let operation = hex(noteMode.operation)
+    host.operation = operation
+    #expect(await ask(host, hex(noteMode.start), package: package)?.1 == [operation])
+    for seq in 0..<35 {
+        let chunk = call(RPCMethod.audio, [1, UInt8(seq), 0]) + block
+        #expect(await answer(chunk, package: package, host: host) == [])
+    }
+    let initial = try #require(await ask(host, hex(noteMode.finish), package: package))
+    #expect(initial.1 == [hex(noteMode.pending), Data("hello".utf8)])
+    #expect(host.heard.count == 1)
+
+    let restarted = FakeHost()
+    restarted.given = host.given
+    restarted.operations = host.operations
+    let retry = call(RPCMethod.audio, [5], id: 3) + operation
+    #expect(await ask(restarted, retry, package: package)?.1 == initial.1)
+    #expect(restarted.heard.isEmpty)
+    #expect(restarted.operations.count == 1)
 }
 
 /// Methods every package may call, at the end of `caps`.

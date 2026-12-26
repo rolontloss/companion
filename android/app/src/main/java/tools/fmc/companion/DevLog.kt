@@ -67,8 +67,9 @@ object DevLog {
     }
 
     private val methods = mapOf(0x01 to "caps", 0x10 to "calendar.events", 0x11 to "reminders", 0x12 to "reminders.complete", 0x13 to "reminders.lists", 0x20 to "location", 0x30 to "weather", 0x41 to "http.request", 0x60 to "storage.get", 0x61 to "storage.put", 0x62 to "storage.delete", 0x70 to "phone.battery", 0x51 to "notify", 0x80 to "media.now_playing", 0x81 to "media.control", 0x90 to "job.set", 0x91 to "job.delete",
+        0xA0 to "home.rooms", 0xA1 to "home.controls", 0xA2 to "home.scenes", 0xA3 to "home.set", 0xA4 to "home.scene",
         0x40 to "http.get", 0x50 to "notifications")
-    private val statuses = listOf("OK", "BAD_REQUEST", "DENIED", "UNAVAILABLE", "ASK", "TOO_LARGE")
+    private val statuses = listOf("OK", "BAD_REQUEST", "DENIED", "UNAVAILABLE", "ASK", "TOO_LARGE", "OPEN_PHONE", "UNKNOWN")
 
     /** "‹package› ‹method› → ‹STATUS›" for "R1Q id method …" in and "R1A id status index total" out. */
     fun request(pkg: String, request: ByteArray, replies: List<ByteArray>): String {

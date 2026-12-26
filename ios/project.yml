@@ -30,11 +30,23 @@ targets:
       - package: WireKit
       - package: MarkdownUI
       - package: Aptabase
-    # WeatherKit for the miniapp weather service: the capability is also enabled for the App ID in Apple Developer
+    # A store app the phone builds its own package from (Ringtone) can ride in the build until the store has it: put
+    # its .wp2app in ios/Bundled (git-ignored). Nothing there, nothing copied.
+    postCompileScripts:
+      - name: Bundled watch apps
+        basedOnDependencyAnalysis: false
+        script: |
+          for package in "$SRCROOT/Bundled/"*.wp2app; do
+            [ -f "$package" ] && cp "$package" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+          done
+          exit 0
+    # WeatherKit for the miniapp weather service and HomeKit for Home: both capabilities are also enabled for the App ID
+    # in Apple Developer
     entitlements:
       path: App/FMCCompanion.entitlements
       properties:
         com.apple.developer.weatherkit: true
+        com.apple.developer.homekit: true
     info:
       path: App/Info.plist
       properties:
@@ -42,12 +54,16 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: FMC Companion
         UILaunchScreen: {}
-        UIBackgroundModes: [bluetooth-central]
+        UIBackgroundModes: [bluetooth-central, location]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSBluetoothAlwaysUsageDescription: FMC Companion connects to your watch to install watch faces and to read which apps are on it.
         NSCalendarsFullAccessUsageDescription: Watch apps you allow show your upcoming events on the watch.
+        NSHomeKitUsageDescription: Watch apps you allow show your Home accessories and scenes on the watch and control them.
+        NSSpeechRecognitionUsageDescription: Watch apps you allow turn what you say to the watch into text, here on this iPhone. Your voice is not uploaded or saved.
         NSRemindersFullAccessUsageDescription: Watch apps you allow show your reminders on the watch and mark them done.
-        NSLocationWhenInUseUsageDescription: Watch apps you allow get the weather and your town, rounded to about 10 km.
+        NSLocationWhenInUseUsageDescription: Watch apps you allow get the weather and your town, rounded to about 10 km. Directions follow your route while a drive is on, also with the phone locked, to show each turn on the watch.
+        NSLocationTemporaryUsageDescriptionDictionary:
+          Directions: Directions need your precise location to tell you when to turn.
         ITSAppUsesNonExemptEncryption: false
         # fmc://install?url=… from the Install button on fmc.tools (FaceLink in Catalog.swift)
         CFBundleURLTypes:

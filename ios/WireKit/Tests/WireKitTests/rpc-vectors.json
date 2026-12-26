@@ -1037,5 +1037,438 @@
    "bad": true,
    "note": "weather with 25 hours"
   }
- ]
+ ],
+ "home": {
+  "head": [
+   {
+    "live": true,
+    "fahrenheit": false,
+    "hidden": false,
+    "count": 3,
+    "hex": "0103"
+   },
+   {
+    "live": false,
+    "fahrenheit": true,
+    "hidden": true,
+    "count": 0,
+    "hex": "0600"
+   },
+   {
+    "live": true,
+    "fahrenheit": true,
+    "hidden": true,
+    "count": 31,
+    "hex": "071f"
+   }
+  ],
+  "rooms": [
+   {
+    "in": {
+     "id": 1,
+     "count": 4,
+     "on": 2,
+     "name": "Living Room",
+     "show": true
+    },
+    "hex": "010004024c6976696e6720526f6f6d"
+   },
+   {
+    "in": {
+     "id": 300,
+     "count": 1,
+     "on": 0,
+     "name": "Living Room",
+     "show": false
+    },
+    "hex": "2c010100"
+   },
+   {
+    "in": {
+     "id": 7,
+     "count": 12,
+     "on": 0,
+     "name": "A very long room name that will be cut",
+     "show": true
+    },
+    "hex": "07000c00412076657279206c6f6e6720726f6f6d206e616d65207468"
+   },
+   {
+    "in": {
+     "id": 9,
+     "count": 2,
+     "on": 1,
+     "name": "Кухня у окна и стола",
+     "show": true
+    },
+    "hex": "09000201d09ad183d185d0bdd18f20d18320d0bed0bad0bdd0b020"
+   }
+  ],
+  "controls": [
+   {
+    "in": {
+     "id": 12,
+     "kind": "light",
+     "name": "Floor Lamp",
+     "on": true,
+     "reachable": true,
+     "known": true,
+     "switchable": true,
+     "attention": false,
+     "level": 80,
+     "now": 0,
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "state": 0,
+     "show": true
+    },
+    "hex": "0c00012950000000000064000100466c6f6f72204c616d70"
+   },
+   {
+    "in": {
+     "id": 12,
+     "kind": "light",
+     "name": "Floor Lamp",
+     "on": true,
+     "reachable": true,
+     "known": true,
+     "switchable": true,
+     "attention": false,
+     "level": 80,
+     "now": 0,
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "state": 0,
+     "show": false
+    },
+    "hex": "0c00012950000000000064000100"
+   },
+   {
+    "in": {
+     "id": 13,
+     "kind": "switch",
+     "name": "Kettle",
+     "on": false,
+     "reachable": false,
+     "known": false,
+     "switchable": true,
+     "attention": false,
+     "level": null,
+     "now": 0,
+     "min": 0,
+     "max": 0,
+     "step": 0,
+     "state": 0,
+     "show": true
+    },
+    "hex": "0d000232000000000000000000004b6574746c65"
+   },
+   {
+    "in": {
+     "id": 14,
+     "kind": "thermostat",
+     "name": "Hall",
+     "on": false,
+     "reachable": true,
+     "known": true,
+     "switchable": false,
+     "attention": false,
+     "level": 215,
+     "now": -35,
+     "min": 100,
+     "max": 380,
+     "step": 5,
+     "state": 1,
+     "show": true
+    },
+    "hex": "0e000508d700ddff64007c01050148616c6c"
+   },
+   {
+    "in": {
+     "id": 15,
+     "kind": "lock",
+     "name": "Front Door",
+     "on": true,
+     "reachable": true,
+     "known": true,
+     "switchable": true,
+     "attention": false,
+     "level": null,
+     "now": 0,
+     "min": 0,
+     "max": 0,
+     "step": 0,
+     "state": 1,
+     "show": true
+    },
+    "hex": "0f0006250000000000000000000146726f6e7420446f6f72"
+   },
+   {
+    "in": {
+     "id": 16,
+     "kind": "garage",
+     "name": "Garage",
+     "on": false,
+     "reachable": true,
+     "known": true,
+     "switchable": true,
+     "attention": true,
+     "level": null,
+     "now": 0,
+     "min": 0,
+     "max": 0,
+     "step": 0,
+     "state": 4,
+     "show": true
+    },
+    "hex": "1000076400000000000000000004476172616765"
+   },
+   {
+    "in": {
+     "id": 17,
+     "kind": "blind",
+     "name": "Bedroom blind",
+     "on": true,
+     "reachable": true,
+     "known": true,
+     "switchable": true,
+     "attention": false,
+     "level": 40,
+     "now": 35,
+     "min": 0,
+     "max": 100,
+     "step": 1,
+     "state": 2,
+     "show": true
+    },
+    "hex": "11000a2928002300000064000102426564726f6f6d20626c696e64"
+   },
+   {
+    "in": {
+     "id": 18,
+     "kind": "temperature",
+     "name": "Porch",
+     "on": false,
+     "reachable": true,
+     "known": true,
+     "switchable": false,
+     "attention": false,
+     "level": null,
+     "now": 1234,
+     "min": 0,
+     "max": 0,
+     "step": 0,
+     "state": 0,
+     "show": true
+    },
+    "hex": "12000b000000d204000000000000506f726368"
+   },
+   {
+    "in": {
+     "id": 19,
+     "kind": "motion",
+     "name": "Stairs motion sensor with a long name",
+     "on": true,
+     "reachable": true,
+     "known": true,
+     "switchable": false,
+     "attention": false,
+     "level": null,
+     "now": 0,
+     "min": 0,
+     "max": 0,
+     "step": 0,
+     "state": 0,
+     "show": true
+    },
+    "hex": "13000e0100000000000000000000537461697273206d6f74696f6e2073656e736f7220776974682061206c6f6e67"
+   }
+  ],
+  "scenes": [
+   {
+    "in": {
+     "id": 40,
+     "secure": true,
+     "name": "Good Night",
+     "show": true
+    },
+    "hex": "280004476f6f64204e69676874"
+   },
+   {
+    "in": {
+     "id": 41,
+     "secure": false,
+     "name": "Movie",
+     "show": false
+    },
+    "hex": "290000"
+   },
+   {
+    "in": {
+     "id": 65534,
+     "secure": false,
+     "name": "Wake up and turn everything on in the house",
+     "show": true
+    },
+    "hex": "feff0057616b6520757020616e64207475726e2065766572797468696e67206f6e2069"
+   }
+  ],
+  "set_args": [
+   {
+    "hex": "0c0000010000",
+    "ok": true,
+    "id": 12,
+    "what": 0,
+    "value": 1,
+    "confirm": false
+   },
+   {
+    "hex": "0c0001320000",
+    "ok": true,
+    "id": 12,
+    "what": 1,
+    "value": 50,
+    "confirm": false
+   },
+   {
+    "hex": "0f0000010001",
+    "ok": true,
+    "id": 15,
+    "what": 0,
+    "value": 1,
+    "confirm": true
+   },
+   {
+    "hex": "0c0002010000",
+    "ok": false
+   },
+   {
+    "hex": "0c0000020000",
+    "ok": false
+   },
+   {
+    "hex": "0c00000100",
+    "ok": false
+   },
+   {
+    "hex": "0c0000010002",
+    "ok": false
+   },
+   {
+    "hex": "0c0001fbff00",
+    "ok": true,
+    "id": 12,
+    "what": 1,
+    "value": -5,
+    "confirm": false
+   }
+  ],
+  "scene_args": [
+   {
+    "hex": "280001",
+    "ok": true,
+    "id": 40,
+    "confirm": true
+   },
+   {
+    "hex": "290000",
+    "ok": true,
+    "id": 41,
+    "confirm": false
+   },
+   {
+    "hex": "2800",
+    "ok": false
+   },
+   {
+    "hex": "280002",
+    "ok": false
+   },
+   {
+    "hex": "28000100",
+    "ok": false
+   }
+  ]
+ },
+ "audio": {
+  "noteMode": {
+   "operation": "04040404040404040404040404040404",
+   "start": "52315101420401",
+   "append": "5231510142040104040404040404040404040404040404",
+   "finish": "52315102420504040404040404040404040404040404",
+   "pending": "0104040404040404040404040404040404"
+  },
+  "note": "0x42 audio.transcribe: ADPCM blocks (SDK encode_block/decode_block) and transcript records",
+  "adpcm": [
+   {
+    "note": "234 samples: one 120-byte block, the largest one chunk carries",
+    "pcm": "84fa1a04470cf811b114a514a412da0f810d860c4a0d8a0f6d12c31455153e132b0e790623fd89f31aeb00e5d3e182e154e32ae6c4e823eac8e9d9e716e5a7e2c6e16ee310e86eefa8f86a02400bf011c015a5163b159512f20f630e840e4c101413c3151a170c160e123a0b5802abf8a8ef9ae856e408e330e4cde69fe987ebd2eb66ead3e720e58ce332e4bde72feedef69a00ef0984116b165618a817501588127c10f80f3111b81395168c1876188f15b50f7207e4fd79f494ec3ee7e2e43ee577e75aeab4eca0edccec8aeabfe79ee55ae5cee73ced39f5bcfe6208bd10af16ae19dc19fd173815c912a811441268144817b8197e1aab18dc135f0c22037ef9e7f08dea1ae78ce638e803ebaeed32efffee2fed75eaf0e7e0e646e8a2ecc8f3e3fca806a20f8e16a41aca1b8b1af417441594138b133215ed17ab1a2d1c601ba81710115208a8fe86f540eeb6e926e81fe9a6eb81ee88f0fbf0b4ef32ed74eabae823e968ec9af221fbd304410e0b16361b651deb1cad1ae217ba150e1521169218741b8d1db11d101b7715620d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "block": "0000007f777747891012a0eddbaa09100190aa29654422019899102291fcbcac99010280aa1a643524029099082282fbcdbb8a181280aa8a733634029099083102eabead9a181180a89a514643128099882112d8ddcbaa081101a89a485643228199892022b0df0e08080808080808080808080808080808",
+    "decoded": "f5ff13005200da00ff017604c3099510d60d010dc30dd30ff412a8142c15d3121f0efc0538fe20f3beeb09e561e17de27fe33ee6bde87fe92fea4fe877e5e1e279e19ce3e2e748ef5cf85703b90a6e111615321630157112f20fac0d5c0e3c101413aa151217ca154b123f0b2b02a2f9a6eff1e849e5f5e1fbe4e5e50fead1ea81ebe1ea09e873e51ae362e4e1e7fded27f7b0ffac0961107a1696179818d9155a13141164100411dc137216cb185e18a6155910030807fea3f41aec8ee68ce5a2e421e7ebeafbec9bed0aed74ea1be8f8e595e50ee8dfecd3f55cfe5808bc11d517f118f3193417b5146f12bf115f121314b2170b1a781a8718ef13cc0b0804f0f88ef1d9ea31e715e61be9daeb59ee1bef6beecbedf3ea5de8f5e63de883ece9f3fdfc8605820f3716df19fb1af9193a17bb14f913491329150118971aff1b921b4c170a11e00757ff5bf5a6ee8de871e773e832ebb1edf7efa7f007f02fed99ea31e9c4e843ec5ff289fb12040e0ec314dc1a301e2e1d6f1af017aa15fa149a157218081b611dce1d161bc915730d07fffe0035ffd4005affb10079ff950093ff7d00a8ff6a00baff5a00c9ff4d00d5ff4200dfff3900e7ff3100edff2a00f2ff2500f7ff2100fbff1d00feff1a0000001700"
+   },
+   {
+    "note": "4 samples with a non-zero header state (predictor -1234, index 40)",
+    "pcm": "e80330f83075d08a",
+    "block": "2efb28f7f7",
+    "decoded": "a5fd58f8b6035aeb"
+   }
+  ],
+
+  "transcript": [
+   {
+    "note": "ASCII",
+    "text": "Hello, world",
+    "records": [
+     "48656c6c6f2c20776f726c64"
+    ]
+   },
+   {
+    "note": "empty: no records",
+    "text": "",
+    "records": []
+   },
+   {
+    "note": "Cyrillic and an emoji; records cut at 121 bytes on code points",
+    "text": "Созвон с командой по релизу в четверг в 10:30, затем обед. Созвон с командой по релизу в четверг в 10:30, затем обед. Созвон с командой по релизу в четверг в 10:30, затем обед. Созвон с командой по релизу в четверг в 10:30, затем обед. See you there 🙂",
+    "records": [
+     "d0a1d0bed0b7d0b2d0bed0bd20d18120d0bad0bed0bcd0b0d0bdd0b4d0bed0b920d0bfd0be20d180d0b5d0bbd0b8d0b7d18320d0b220d187d0b5d182d0b2d0b5d180d0b320d0b22031303a33302c20d0b7d0b0d182d0b5d0bc20d0bed0b1d0b5d0b42e20d0a1d0bed0b7d0b2d0bed0bd20d18120d0bad0be",
+     "d0bcd0b0d0bdd0b4d0bed0b920d0bfd0be20d180d0b5d0bbd0b8d0b7d18320d0b220d187d0b5d182d0b2d0b5d180d0b320d0b22031303a33302c20d0b7d0b0d182d0b5d0bc20d0bed0b1d0b5d0b42e20d0a1d0bed0b7d0b2d0bed0bd20d18120d0bad0bed0bcd0b0d0bdd0b4d0bed0b920d0bfd0be20d180",
+     "d0b5d0bbd0b8d0b7d18320d0b220d187d0b5d182d0b2d0b5d180d0b320d0b22031303a33302c20d0b7d0b0d182d0b5d0bc20d0bed0b1d0b5d0b42e20d0a1d0bed0b7d0b2d0bed0bd20d18120d0bad0bed0bcd0b0d0bdd0b4d0bed0b920d0bfd0be20d180d0b5d0bbd0b8d0b7d18320d0b220d187d0b5d182",
+     "d0b2d0b5d180d0b320d0b22031303a33302c20d0b7d0b0d182d0b5d0bc20d0bed0b1d0b5d0b42e2053656520796f7520746865726520f09f9982"
+    ]
+   },
+   {
+    "note": "over 24 records: cut to 24",
+    "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+    "records": [
+     "776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f72642077",
+     "6f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f",
+     "726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f72",
+     "6420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f7264",
+     "20776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420",
+     "776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f72642077",
+     "6f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f",
+     "726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f72",
+     "6420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f7264",
+     "20776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420",
+     "776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f72642077",
+     "6f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f",
+     "726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f72",
+     "6420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f7264",
+     "20776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420",
+     "776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f72642077",
+     "6f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f",
+     "726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f72",
+     "6420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f7264",
+     "20776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420",
+     "776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f72642077",
+     "6f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f",
+     "726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f72",
+     "6420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f726420776f7264"
+    ]
+   }
+  ]
+ }
 }

@@ -1,0 +1,51 @@
+{
+ "fnv1a32": [
+  [
+   "",
+   2166136261
+  ],
+  [
+   "a",
+   3826002220
+  ],
+  [
+   "foobar",
+   3214735720
+  ],
+  [
+   "net.whatsapp.WhatsApp",
+   3143702168
+  ],
+  [
+   "com.apple.MobileSMS",
+   4294338313
+  ]
+ ],
+ "pack": {
+  "icons": [
+   {
+    "id": "net.whatsapp.WhatsApp",
+    "name": "WhatsApp",
+    "pixel": 63488
+   },
+   {
+    "id": "org.whispersystems.signal",
+    "name": "Signal",
+    "pixel": 2016
+   },
+   {
+    "id": "com.apple.MobileSMS",
+    "name": "Сообщения и звонки для всех друзей",
+    "pixel": 31
+   },
+   {
+    "id": "com.burbn.instagram",
+    "name": "Instagram",
+    "pixel": 65535
+   }
+  ],
+  "head_hex": "57504943010004003000010000000000ff2ca86cb000000009496e7374616772616d00000000000000000000000000000000000000000000ed6e2b9ab0120000065369676e616c00000000000000000000000000000000000000000000000000981661bbb024000008576861747341707000000000000000000000000000000000000000000000000967f6ffb03600001ed0a1d0bed0bed0b1d189d0b5d0bdd0b8d18f20d0b820d0b7d0b2d0bed0bd00",
+  "size": 18608,
+  "crc32": 2185702332
+ }
+}

@@ -66,7 +66,7 @@
 
     <string name="downloading_update">%1$s डाउनलोड हो रहा है…</string>
     <string name="update_to">%1$s पर अपडेट करें</string>
-    <string name="watch_footer">घड़ी को Nothing X में कनेक्ट रखें। यह ऐप उससे सिर्फ़ पढ़ता है।</string>
+    <string name="watch_footer">घड़ी को Nothing X में कनेक्ट रखें।</string>
     <string name="faces_read_failed">घड़ी पर फ़ेस पढ़े नहीं जा सके: %1$s</string>
     <string name="faces_change_failed">घड़ी पर फ़ेस बदले नहीं जा सके: %1$s</string>
     <string name="delete_face_title">%1$s हटाएँ?</string>
@@ -494,4 +494,24 @@
     <string name="widget_daily">दैनिक लक्ष्य</string>
     <string name="widgets_left">बाएँ ले जाएँ</string>
     <string name="widgets_right">दाएँ ले जाएँ</string>
+    <string name="notif_icons_title">सूचना आइकन</string>
+    <string name="notif_icons_own">आपकी घड़ी हर सूचना पर अपना ही आइकन दिखाती है।</string>
+    <string name="notif_icons_on">आपकी घड़ी की सूचनाएँ इन ऐप्स के आइकन दिखाती हैं।</string>
+    <string name="notif_icons_sending">आइकन घड़ी पर भेजे जा रहे हैं।</string>
+    <string name="notif_icons_needs_firmware">नए फ़र्मवेयर की ज़रूरत है। इसे फ़र्मवेयर पेज पर अपडेट करें।</string>
+    <string name="notif_icons_empty">अभी कोई ऐप नहीं। जब घड़ी किसी ऐप की सूचना दिखाती है, तब वह ऐप यहाँ दिखता है।</string>
+    <string name="notif_icons_footer">आइकन और नाम इस फ़ोन के ऐप्स से आते हैं। ऐप्स की सूची इसी फ़ोन और घड़ी पर रहती है।</string>
+    <string name="notif_icons_not_on_phone">इस फ़ोन पर नहीं है</string>
+    <string name="notif_icons_new">नया</string>
+    <string name="notif_icons_install">आइकन घड़ी पर भेजें</string>
+    <string name="notif_icons_update">घड़ी पर आइकन अपडेट करें</string>
+    <string name="notif_icons_remove">घड़ी से आइकन हटाएँ</string>
+    <string name="notif_icons_read_failed">घड़ी नहीं पढ़ी जा सकी: %1$s</string>
+    <string name="notif_icons_send_failed">आइकन नहीं भेजे जा सके: %1$s</string>
+    <string name="notif_icons_remove_failed">आइकन नहीं हटाए जा सके: %1$s</string>
+    <string name="notif_icons_collision">घड़ी इनमें से दो ऐप्स को अलग नहीं पहचान सकती। उनके आइकन नहीं भेजे गए।</string>
+    <plurals name="notif_icons_missing">
+        <item quantity="one">%1$d ऐप का आइकन अभी घड़ी पर नहीं है।</item>
+        <item quantity="other">%1$d ऐप्स के आइकन अभी घड़ी पर नहीं हैं।</item>
+    </plurals>
 </resources>

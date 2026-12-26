@@ -7,9 +7,11 @@ struct FMCCompanionApp: App {
     @State private var account = Account()
     @State private var watch = WatchModel.shared
     @State private var catalog = Catalog()
-    // DEBUG screenshots: `-watch` opens the Watch tab, `-apps` Apps, `-app <name>` that app's page
-    @State private var tab = CommandLine.arguments.contains(where: { $0 == "-watch" || $0 == "-firmware" || $0 == "-widgets" }) ? 1
-        : CommandLine.arguments.contains(where: { $0 == "-apps" || $0 == "-app" }) ? 2 : 0
+    // DEBUG screenshots: `-watch` opens the Watch tab, `-apps` Apps, `-app <name>` that app's page, `-directions`
+    // Directions
+    @State private var tab = CommandLine.arguments.contains(where: { $0 == "-watch" || $0 == "-firmware" || $0 == "-widgets" || $0 == "-pages" }) ? 1
+        : CommandLine.arguments.contains(where: { $0 == "-apps" || $0 == "-app" }) ? 2
+        : CommandLine.arguments.contains("-directions") ? 3 : 0
     /// The catalog's navigation: face ids. A link to a face replaces it.
     @State private var path: [String] = []
     /// A `fmc://set` link waiting for the user's yes.
@@ -40,6 +42,9 @@ struct FMCCompanionApp: App {
                     .tabItem { Label("Apps", systemImage: "square.grid.3x3.fill") }
                     .badge(Permissions.shared.asks(watch).count)
                     .tag(2)
+                DirectionsTab()
+                    .tabItem { Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") }
+                    .tag(3)
                 ContentView()
                     .tabItem { Label("Watch", systemImage: "applewatch") }
                     .tag(1)
@@ -72,6 +77,7 @@ struct FMCCompanionApp: App {
                     Button("OK") {}
                 }
             } message: { Text($0.message) }
+            .onChange(of: Navigator.shared.showTab) { if $1 { tab = 3; Navigator.shared.showTab = false } }
             .environment(account)
             .environment(watch)
             .environment(catalog)
@@ -127,11 +133,26 @@ struct ContentView: View {
     /// One path for every page the Watch tab pushes: links by value only, mixed link styles push twice.
     @State private var path: [Route] = Self.launchPath
 
-    enum Route: Hashable { case widgets, firmware, rescue, developer, wakeProbe, signIn }
+    enum Route: Hashable { case widgets, pages, firmware, ringtone, notificationIcons, rescue, developer, wakeProbe, signIn }
 
     // DEBUG screenshots: `-widgets <device>` opens Widgets, `-signin` Sign in, `-firmware <state>` Firmware
     private static var launchPath: [Route] {
-        CommandLine.arguments.contains("-widgets") ? [.widgets] : CommandLine.arguments.contains("-signin") ? [.signIn] : CommandLine.arguments.contains("-firmware") ? [.firmware] : []
+        CommandLine.arguments.contains("-widgets") ? [.widgets] : CommandLine.arguments.contains("-pages") ? [.pages] : CommandLine.arguments.contains("-signin") ? [.signIn] : CommandLine.arguments.contains("-firmware") ? [.firmware] : []
+    }
+
+    /// Why the Ringtone row is off, nil when it is on: it works on a Watch 3 Pro with the patched firmware.
+    private var ringtoneUnavailable: String? {
+        if watch.device != "watch_3_pro" { return String(localized: "Only on the Watch 3 Pro") }
+        if watch.loader == nil { return String(localized: "Needs the patched firmware") }
+        return nil
+    }
+
+    /// Why the Pages row is off, nil when it is on: several pages need stub 41 on a Watch 3 Pro.
+    private var pagesUnavailable: String? {
+        if watch.device != "watch_3_pro" { return String(localized: "Only on the Watch 3 Pro") }
+        guard let stub = watch.loader?.stub.version else { return String(localized: "Needs the patched firmware") }
+        if stub < pagesStub { return String(localized: "Needs a newer patched firmware") }
+        return nil
     }
 
     var body: some View {
@@ -144,7 +165,7 @@ struct ContentView: View {
                         // a smaller top than the row's own 11
                         .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 11, trailing: 20))
                 } footer: {
-                    Text("Keep the watch connected in Nothing X. The app only reads from it.")
+                    Text("Keep the watch connected in Nothing X.")
                 }
                 // faces and firmware are the watch's: only while it is connected; figOS has faces of its own
                 if case .checked(let state) = watch.phase {
@@ -160,6 +181,19 @@ struct ContentView: View {
                                 Text("Widgets")
                             }
                         }
+                        // apps as pages next to the face (PagesView); on another watch or firmware the row says why it is off
+                        NavigationLink(value: Route.pages) {
+                            HStack(spacing: 12) {
+                                SettingsIcon(symbol: "rectangle.stack.fill", color: pagesUnavailable == nil ? .blue : .gray)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Pages")
+                                    if let reason = pagesUnavailable {
+                                        Text(reason).font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                        .disabled(pagesUnavailable != nil)
                     }
                     if case .checked = watch.phase {
                         NavigationLink(value: Route.firmware) {
@@ -174,6 +208,28 @@ struct ContentView: View {
                                 }
                                 Spacer()
                                 CountBadge(count: FirmwareModel.shared.updates(watch.loader))
+                            }
+                        }
+                        // a Watch 3 Pro's own call ringtone (RingtoneView); on another watch the row says why it is off
+                        NavigationLink(value: Route.ringtone) {
+                            HStack(spacing: 12) {
+                                SettingsIcon(symbol: "bell.fill", color: ringtoneUnavailable == nil ? .orange : .gray)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Ringtone")
+                                    if let reason = ringtoneUnavailable {
+                                        Text(reason).font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                        .disabled(ringtoneUnavailable != nil)
+                        // a Watch 3 Pro's app icons on its notifications (NotificationIconsView)
+                        if watch.device == "watch_3_pro" {
+                            NavigationLink(value: Route.notificationIcons) {
+                                HStack(spacing: 12) {
+                                    SettingsIcon(symbol: "app.badge.fill", color: .purple)
+                                    Text("Notification Icons")
+                                }
                             }
                         }
                     }
@@ -238,7 +294,10 @@ struct ContentView: View {
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .widgets: WidgetsView()
+                case .pages: PagesView()
                 case .firmware: FirmwareView()
+                case .ringtone: RingtoneView()
+                case .notificationIcons: NotificationIconsView()
                 case .rescue: RescueView()
                 case .developer: DeveloperView()
                 case .wakeProbe:

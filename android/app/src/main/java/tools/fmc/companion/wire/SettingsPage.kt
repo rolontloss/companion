@@ -29,6 +29,7 @@ fun settingsDocument(html: String) = """
   window.fmc = Object.freeze({
     get: k => call("get", k), set: (k, v) => call("set", k, v ?? ""),
     headers: h => call("headers", h), setHeader: (h, n, v) => call("setHeader", h, n, v ?? ""),
+    secrets: h => call("secrets", h), setSecret: (h, n, v) => call("setSecret", h, n, v ?? ""),
     request: (m, u, b) => call("request", m, u, b ?? ""),
     login: (h, o) => call("login", h, o.authorize, o.token, o.client, o.scope ?? ""), logout: h => call("logout", h),
   });
@@ -65,3 +66,7 @@ fun settingsCall(method: String, url: String, body: String): HttpCall? {
 fun settingsHeader(name: String, value: String): Pair<String, String>? = (name to value).takeIf {
     Regex("[A-Za-z0-9_-]{1,64}").matches(name) && value.length <= 4096 && value.all { it in ' '..'~' }
 }
+
+/** A secret a page may save: kept with the host's headers as the row `$name`, sent as no header, filled in for
+ *  `$name$` (`withSecrets`). The same names and values as `settingsHeader`. null: refused. */
+fun settingsSecret(name: String, value: String): Pair<String, String>? = settingsHeader(name, value)?.let { "$" + it.first to it.second }

@@ -126,6 +126,9 @@ import WireKit
         case "weather": String(localized: "the weather where you are")
         case "notifications": String(localized: "your notifications")
         case "notify": String(localized: "to send you notifications")
+        case "home": String(localized: "to see and control your Home accessories")
+        case "speech": String(localized: "to turn what you say to the watch into text, on this iPhone")
+        case "home.secure": String(localized: "to lock, unlock and open your doors, garage doors and windows")
         default: cap.hasPrefix("http:") ? String(localized: "the web: \(String(cap.dropFirst(5)))") : cap
         }
     }
@@ -136,13 +139,47 @@ import WireKit
 @MainActor @Observable final class Jobs {
     static let shared = Jobs()
     private static let key = "rpc-jobs"
+    private static let outcomesKey = "rpc-job-outcomes"
     private(set) var all: [String: [RefreshJob]]
+
+    /// What became of a job's last run, or of another push the phone makes for an app (Weather's card, `card`): shown
+    /// under it on the app's page.
+    struct Outcome: Codable, Equatable {
+        var at: Date
+        var text: String
+    }
+    /// "package#job id" → the last outcome
+    private(set) var outcomes: [String: Outcome]
 
     private init() {
         all = UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: [RefreshJob]].self, from: $0) } ?? [:]
+        outcomes = UserDefaults.standard.data(forKey: Self.outcomesKey).flatMap { try? JSONDecoder().decode([String: Outcome].self, from: $0) } ?? [:]
     }
 
     private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(all), forKey: Self.key) }
+
+    func record(_ package: String, _ id: String, _ text: String, at: Date = .now) {
+        outcomes["\(package)#\(id)"] = Outcome(at: at, text: text)
+        UserDefaults.standard.set(try? JSONEncoder().encode(outcomes), forKey: Self.outcomesKey)
+    }
+
+    func outcome(_ package: String, _ id: String) -> Outcome? { outcomes["\(package)#\(id)"] }
+
+    /// The line under a job: its last run and what became of it, or why it hasn't run.
+    func status(_ package: String, _ job: RefreshJob) -> String {
+        guard job.on else { return String(localized: "Off.") }
+        guard let o = outcome(package, String(job.id)) else {
+            return String(localized: "Not run yet. It runs while the phone is connected to the watch.")
+        }
+        return Self.line(o)
+    }
+
+    /// "Today 14:05: Sent to the watch."
+    static func line(_ o: Outcome) -> String {
+        let when = Calendar.current.isDateInToday(o.at) ? o.at.formatted(date: .omitted, time: .shortened)
+            : o.at.formatted(date: .abbreviated, time: .shortened)
+        return String(localized: "\(when): \(o.text)")
+    }
 
     func of(_ package: String) -> [RefreshJob] { (all[package] ?? []).sorted { $0.id < $1.id } }
 
@@ -155,8 +192,19 @@ import WireKit
         save()
     }
 
-    func delete(_ package: String, _ id: Int) { all[package]?.removeAll { $0.id == id }; save() }
-    func clear(_ package: String) { all[package] = nil; save() }
+    func delete(_ package: String, _ id: Int) {
+        all[package]?.removeAll { $0.id == id }
+        save()
+        outcomes["\(package)#\(id)"] = nil
+        UserDefaults.standard.set(try? JSONEncoder().encode(outcomes), forKey: Self.outcomesKey)
+    }
+
+    func clear(_ package: String) {
+        all[package] = nil
+        save()
+        outcomes = outcomes.filter { !$0.key.hasPrefix(package + "#") }
+        UserDefaults.standard.set(try? JSONEncoder().encode(outcomes), forKey: Self.outcomesKey)
+    }
 
     func setOn(_ package: String, _ id: Int, _ on: Bool) {
         guard let i = all[package]?.firstIndex(where: { $0.id == id }) else { return }

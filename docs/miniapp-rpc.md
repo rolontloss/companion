@@ -23,7 +23,7 @@ From cmf-watch-sdk (`docs/app-guide.md` §4, `docs/abi-1.4.md`):
 - **Anyone in BLE range can read K and with it every app message.** The SDK says not to send personal data. See
   "Personal data".
 - iOS: the companion runs in the background only while woken by BLE (`bluetooth-central`), about 10 s per wake.
-  Every method answers within 8 s. Whether a notify on the link Nothing X holds wakes the app at all is checked by the
+  Every method answers within 8 s, except `audio.transcribe`'s `finish`: up to 20 s for the phone's speech recognizer. Whether a notify on the link Nothing X holds wakes the app at all is checked by the
   DEBUG Wake probe (`ios/App/WakeProbe.swift`) and not yet verified on hardware.
 
 ## Who is asking
@@ -61,6 +61,9 @@ Capabilities:
 | `notifications` | `notifications` | Android: notification listener access. iOS: none possible, the method answers `UNAVAILABLE` |
 | `media` | `media.now_playing`, `media.control` | Android: notification listener access (the same switch as `notifications`). iOS: none possible, the methods answer `UNAVAILABLE` |
 | `notify` | `notify` | iOS: notification authorization (a turned-off one drops it silently); Android: `POST_NOTIFICATIONS` |
+| `home` | `home.rooms`, `home.controls`, `home.scenes`, `home.set`, `home.scene` | iOS: Home data access (HomeKit). Android: none, the methods answer `UNAVAILABLE` |
+| `home.secure` | `home.set` on a lock, garage door, door or window, `home.scene` of a scene that touches one | the same as `home`; asked on its own, the first time such a write comes |
+| `speech` | `audio.transcribe` | iOS: Speech Recognition, on the device only. Android: none yet, the method answers `UNAVAILABLE` |
 
 Flow:
 
@@ -101,7 +104,8 @@ Reply (phone → watch):
   `KSession.send` (it retries `FULL`/`PAUSED`), so the app drains `recv` in its loop.
 - Empty result or any error: one message, `index` 0, `total` 0, no record.
 - The phone handles one request at a time, in order of arrival, and keeps no state per request, except the parts of
-  a multi-part request (`http.request`, `storage.put`, `job.set`) not joined yet: one per package, whatever its method.
+  a multi-part request (`http.request`, `storage.put`, `job.set`) not joined yet: one per package, whatever its method,
+  and the open `audio.transcribe` stream with its last finished transcript: one per package.
 
 ### Settings changed
 
@@ -159,6 +163,10 @@ between don't touch the open request. The joined payload is at most 9 × 121 = 1
 | 3 `UNAVAILABLE` | the phone cannot answer now: no location fix, network down or timeout, iOS notifications |
 | 4 `ASK` | the user has not answered yet; the phone asked. Show "Allow on your phone" |
 | 5 `TOO_LARGE` | `http.get` / `http.request` body over 3751 bytes; `storage.put` over the package's quota |
+| 6 `OPEN_PHONE` | the phone can do it only with the companion on its screen (`home.*` while iOS keeps it in the background); for a write it posted a notification that does it when tapped |
+| 7 `UNKNOWN` | a write went out and no word came back in time: it may or may not have happened. Never sent again by itself |
+
+A watch app built before a status reads any status it doesn't know as an error.
 
 Text fields are UTF-8, cut by the phone to at most the stated size, at a character boundary (`utf8_cut` vectors:
 64 Cyrillic-only bytes stay 64).
@@ -177,6 +185,7 @@ Characters the watch has no glyph for stay as they are (they draw as `?`).
 | `0x30` | `weather` | `weather` |
 | `0x40` | `http.get` | `http:<host>` |
 | `0x41` | `http.request` | `http:<host>` |
+| `0x42` | `audio.transcribe` | `speech` |
 | `0x50` | `notifications` | `notifications` |
 | `0x51` | `notify` | `notify` |
 | `0x60` | `storage.get` | — |
@@ -187,13 +196,18 @@ Characters the watch has no glyph for stay as they are (they draw as `?`).
 | `0x81` | `media.control` | `media` |
 | `0x90` | `job.set` | the cap of its request |
 | `0x91` | `job.delete` | — |
+| `0xA0` | `home.rooms` | `home` |
+| `0xA1` | `home.controls` | `home` |
+| `0xA2` | `home.scenes` | `home` |
+| `0xA3` | `home.set` | `home` (`home.secure` too for a lock, garage door, door or window) |
+| `0xA4` | `home.scene` | `home` (`home.secure` too for a scene that touches one) |
 
 ### `0x01 caps`
 
 Args: none. One record: the method ids this package may call now (granted and OS permission on), one byte each,
 without `0x01` itself; `0x40` and `0x41` when any host is granted; the methods without a cap of their own (`0x60`–`0x62`, `0x70`, `0x90`, `0x91`) always,
 after the others.
-A miniapp calls it at start to tell "allow on your phone" from an empty result.
+`0x42` is listed when `speech` is granted and the phone can recognize speech on the device. A miniapp calls it at start to tell "allow on your phone" from an empty result.
 
 ### `0x10 calendar.events`
 
@@ -346,9 +360,87 @@ watch, and the phone never logs them.
   `http:<host>` row, "Headers". iOS keeps them in the Keychain, Android in SecureStore (AES-GCM under a Keystore
   key). `User-Agent: FMC-Companion` unless the user sets their own. `Content-Type: application/json` when the body
   starts with `{` or `[` and the user set no `Content-Type`.
+- **Secrets.** A key the service wants anywhere but a header: in the address (`?key=…`), in the path, or in the
+  body. The app's settings page saves it once (`fmc.setSecret(host, name, value)`, [apps.md](apps.md)), and the
+  watch app writes `$name$` where it goes: `https://api.example.com/v1/x?key=$key$`. The phone fills it in on the way
+  out, percent-encoded in the address and as is in the body, so the key never crosses the link and costs the
+  address only the placeholder's bytes. Only the secrets saved for the request's own host are filled in, and a
+  request whose filled address names another host is refused (`BAD_REQUEST`). Kept with the headers, as a row named
+  `$name`, which the user sees and can delete there; such a row is sent as no header. A name with no secret saved
+  stays as written. An older companion sends `$name$` as is: the service then answers that the key is wrong.
 - **Cookies.** A jar per (package, host): what the host sets comes back on the next request. In memory, so a login
   by cookie lasts while the companion runs. On iOS, cookies set on a redirect's own response are not kept.
 - Reset permissions and Delete from the Watch clear both.
+
+### `0x42 audio.transcribe`
+
+Speech to text on the phone itself, for any watch app: the app streams recorded audio, the phone's own speech
+recognizer turns it into text, and the transcript comes back. Cap `speech`. iOS uses Apple's recognizer with
+on-device recognition required (`requiresOnDeviceRecognition`), so the audio never leaves the phone: nothing is
+uploaded, stored or logged. The phone's language is used when it recognizes on the device, else US English. No
+Speech Recognition permission is `DENIED`; a phone that can't recognize on the device is `UNAVAILABLE`.
+
+**Bring your own AI.** The transcript is plain text in the app's hands. To ask an AI service, the app sends it with
+`http.request` to that service's API (Anthropic, OpenAI, Gemini, a server of your own), and its settings page saves
+the user's key with `fmc.setHeader(host, name, value)`: the key stays on the phone and never reaches the watch. The
+only thing that leaves the phone is the question text, to the service the app names. `apps/ask` in fmctools/apps
+does this with the Claude Messages API.
+
+A stream is one `start`, many `chunk`s and a `finish` (or `cancel`), all with the same `id`. The first byte of `args`
+is the step:
+
+| Step | Args | Answer |
+|---|---|---|
+| start | `00 01` | `OK`, no records; the stream is open. A new start drops an open stream and the package's cached transcript |
+| chunk | `01 seq:u16 block` | nothing; see below |
+| finish | `02` | the transcript in records, one per message (`total` 0 when it is empty) |
+| cancel | `03` | `OK`, no records; drops the open stream and the cached transcript |
+
+Dicate can also open a note mode v1 stream. IDs in the following layouts are opaque 16-byte values.
+
+| Step | Args | Answer |
+|---|---|---|
+| note start | `04 01 [note_id:16]` | One record containing the operation ID. Omit `note_id` to start a new note, whose ID will be the operation ID |
+| note finish | `05 operation_id:16` | Record 0 is `pending:u8 note_id:16`. The remaining records contain the UTF-8 transcript. No speech returns `OK` with zero records |
+
+Note mode uses the same chunks and cancel as the original stream. Chunks and cancel use the start request ID.
+A finish retry can use a fresh request ID with the same operation ID. This lets the watch discard late replies from a
+previous attempt. Start and finish check the `speech` grant. Older Companion versions return `BAD_REQUEST` for note start,
+which Dicate displays as **Update FMC Companion**.
+
+Companion commits a successful transcript to private storage excluded from backups before replying. It retains
+the full transcript from the recognizer. The watch gets up to 23 transcript records. A repeated note finish retrieves
+the recorded transcript and current export status by operation ID, including after Companion restarts. It does not
+recognize the recording again or append a section again. Export status is 0 for exported and 1 when Companion has staged
+the transcript and the selected folder still needs an export.
+
+The original start, finish, and cancel remain available. Unknown steps are `BAD_REQUEST`. A chunk is taken only for
+an open stream with the start request ID.
+
+`format` is 1: IMA ADPCM as in cmf-watch-sdk `adpcm.rs` (`encode_block`), 8 kHz mono. Each `block` is one
+self-contained ADPCM block — `predictor:i16` LE, `index:u8` 0–88, then 4-bit codes, low nibble first — of 4 to 120
+bytes (3 + n, so 2n samples). A chunk's args are at most 123 bytes, so `block` is at most 120 bytes: 234 samples,
+29.25 ms (`audio.adpcm` vectors). At 34 chunks a second a minute of speech is about 2400 chunks, 250 KB.
+
+The blocks are decoded into mono 8 kHz PCM16 in memory and handed to the recognizer. Audio is never written to
+storage, logged or uploaded. The open stream keeps the blocks for a repeated `finish`; `cancel`, a new `start` or the phone
+process ending drops them.
+
+- **chunk**: no reply, also when the watch's outbox drops one. `seq` counts the blocks the app sent; gaps are allowed
+  (each block carries its own state, so a lost one costs only its 29 ms). A chunk with a block under 4 or over 120
+  bytes, or an `index` over 88, is `BAD_REQUEST` and drops the open stream. A chunk whose `id` is not the open
+  stream's is ignored. A stream is at most 60 s (480000 samples): a chunk that would pass that is `TOO_LARGE` and
+  drops the open stream.
+- **finish**: decodes the open stream (at least 8000 samples, 1 s; fewer is `BAD_REQUEST` and drops it) and runs the
+  recognizer on it. The text is answered as records of 1–121 UTF-8 bytes cut on code points, at most 24 records (2904
+  bytes; the rest is dropped); no speech heard is `OK` with no records (`audio.transcript` vectors). No permission is
+  `DENIED`; a recognizer that fails or takes over 20 s is `UNAVAILABLE`. On an error the open stream is kept, so
+  `finish` can be sent again without re-recording. On success the open stream is dropped and the transcript cached
+  per package and `id`: a repeated `finish` for that `id` is answered from the cache without recognizing again, also after the stream is gone. `finish`
+  with neither an open stream nor a cached transcript with that `id` is `BAD_REQUEST`.
+- `finish` may take up to 20 s (other methods answer within 8 s). iOS runs it in the wake's background task; if the
+  wake ends first, the stream stays on the phone for the app's retry. If the phone process ended, the stream is
+  gone: `BAD_REQUEST`.
 
 ### `0x60 storage.get`, `0x61 storage.put`, `0x62 storage.delete`
 
@@ -523,6 +615,113 @@ When: once the link is up, then when the hour changes. The same bytes aren't sen
 sends once; the stub doesn't write what it already has). After a write the next waits 60 s, after a `Later` the time it
 names; with no forecast or a refused push it is tried again in 5 min.
 
+### `0xA0`–`0xA4` Home (HomeKit)
+
+iOS only: Apple Home has no web API, and only an app with the HomeKit entitlement reads or changes it, through
+`HMHomeManager`. Android answers `UNAVAILABLE` to all five and `caps` never lists them. Only the primary home is
+served (the first one when none is primary).
+
+**When the phone can.** iOS lets an app read and change accessories only while it is in the foreground: in the
+background HomeKit refuses accessory reads and writes (`HMError` 80, "Handler does not support background access").
+What it still gives a backgrounded app is unverified; see "Home in the background" below. So every reply starts with
+a head record saying whether the phone is **live** (the companion on screen: values read now, writes go through at
+once). Not live:
+
+- `home.rooms`, `home.controls`, `home.scenes` answer from what HomeKit last told the phone (values marked
+  not fresh); with nothing loaded yet, `OPEN_PHONE`.
+- `home.set`, `home.scene` try the write; refused for the background, they answer `OPEN_PHONE` and post a
+  notification on the phone ("Turn on Floor Lamp", "From your watch. Tap to do it now."), which does the write when tapped, within 2
+  minutes, without asking again. The CMF watch shows that notification too, but a tap there can't open the phone app.
+
+Head record, the first record of every `OK` answer of these methods (`home` vectors):
+
+```
+flags:u8 ‖ count:u8
+```
+
+`flags` bit 0 live, bit 1 the phone shows temperatures in °F (its region's), bit 2 names hidden ("Show text on the
+watch" is off for this package). `count` how many records follow.
+
+Ids are `u16`s the phone gives every room, control and scene, kept on the phone (the same across restarts while
+the thing lives; a new one never reuses an old id). Names are UTF-8, cut as below, empty with bit 2: the watch then
+shows the type and a number ("Light 2"). **Room and accessory names are personal**: anyone near enough to the
+watch's Bluetooth can read them, as calendar titles (see "Personal data"), so they come only with "Show text on the
+watch" on.
+
+#### `0xA0 home.rooms`
+
+Args none. After the head, one record per room that has a control (at most 31), in Home's order, then the home's
+default room when a control is in it:
+
+```
+room:u16 ‖ count:u8 ‖ on:u8 ‖ name
+```
+
+`count` its controls, `on` how many of its lights, switches, outlets and fans are on now (as known), `name` ≤ 24
+bytes.
+
+#### `0xA1 home.controls`
+
+Args `room:u16`. After the head, one record per control in that room (at most 31): a **control** is one service of an
+accessory, so a fan with a light is two. A room it doesn't know: the head with `count` 0.
+
+```
+id:u16 ‖ type:u8 ‖ flags:u8 ‖ level:i16 ‖ now:i16 ‖ min:i16 ‖ max:i16 ‖ step:u8 ‖ state:u8 ‖ name
+```
+
+| `type` | | `level` | `now` | `state` |
+|---|---|---|---|---|
+| 1 light | power, brightness | brightness % | — | — |
+| 2 switch, 3 outlet | power | — | — | outlet: 1 in use |
+| 4 fan | power, speed | speed % | — | — |
+| 5 thermostat | target temperature | target, 0.1 °C | current, 0.1 °C | 0 off, 1 heating, 2 cooling |
+| 6 lock | secured | — | — | 0 unsecured, 1 secured, 2 jammed, 3 unknown |
+| 7 garage door | open | — | — | 0 open, 1 closed, 2 opening, 3 closing, 4 stopped |
+| 8 door, 9 window, 10 blind | open, position | target position % | current position % | 0 closing, 1 opening, 2 stopped |
+| 11 temperature | read only | — | 0.1 °C | — |
+| 12 humidity | read only | — | % | — |
+| 13 contact, 14 motion, 15 leak, 16 smoke | read only | — | — | — |
+
+`flags`: bit 0 on (power on; a lock secured; a garage door, door, window or blind open; a contact open, motion,
+a leak or smoke detected), bit 1 not reachable, bit 2 secure (a write needs the watch's confirm and `home.secure`),
+bit 3 has a level (`level`, `min`, `max`, `step` in `level`'s unit; else all 0), bit 4 value not known, bit 5 can be
+switched (`home.set` what 0), bit 6 needs attention (jammed, obstructed). `name` ≤ 32 bytes. A thermostat's `level`
+and `now` are always °C: the watch converts with head bit 1. Fresh: live, the phone reads every value first (at most
+3 s; what doesn't answer keeps its last value with bit 4 if it has none).
+
+#### `0xA2 home.scenes`
+
+Args none. After the head, the home's scenes (at most 31), in Home's order:
+
+```
+id:u16 ‖ flags:u8 ‖ name
+```
+
+`flags` bit 2 secure (it locks, unlocks or opens something), `name` ≤ 32 bytes.
+
+#### `0xA3 home.set`
+
+Args `id:u16 ‖ what:u8 ‖ value:i16 ‖ confirm:u8`. `what` 0 switches it (`value` 1 on, secured or open; 0 off,
+unsecured or closed), 1 sets the level (`value` in `level`'s unit, clamped to its range and step). `confirm` 1 when the
+watch asked the user first; a secure control without it, an unknown id, a `what` the control hasn't: `BAD_REQUEST`. A
+secure control also needs `home.secure` (`ASK`, `DENIED` as any cap).
+
+`OK`: the head, then the control's record as it is now. `OPEN_PHONE`: not done, waiting for a tap on the phone.
+`UNAVAILABLE`: HomeKit said it didn't happen (not reachable, refused). `UNKNOWN`: HomeKit didn't answer within 5 s, so
+it may still happen. The watch never repeats a write by itself after `UNKNOWN` or no answer at all.
+
+#### `0xA4 home.scene`
+
+Args `id:u16 ‖ confirm:u8`. Runs the scene. Statuses as `home.set`; a secure scene needs `confirm` and
+`home.secure`. `OK`: the head alone.
+
+#### Home in the background
+
+The developer log (Settings, Developer) records every Home call with whether the companion was in the foreground
+or background and HomeKit's error code, never names. Until that has been read on a real phone with the companion in
+the background, this section's "refused in the background" comes from other developers' reports (iMCP issue 317,
+Apple Developer Forums 779354), not our own test.
+
 ### `0x70 phone.battery`
 
 Args: none. No cap. One record (`battery` vectors):
@@ -555,6 +754,53 @@ client, so anyone in range can read them off the air.
   turns them on, with a line saying others nearby could read them.
 - Location: only 0.1° and the locality, and only after the user allowed `location` for that package, with the same
   line on the permission screen.
+- Home: room, accessory and scene names behind the same switch; ids, types and values always (they say only
+  that a light is on, not where).
+- Audio and transcripts (`audio.transcribe`): the app's recorded speech goes over the channel to the companion, which
+  turns it into text on the phone. The transcript travels back over the same channel. In note mode Companion retains the transcript
+  in private recovery storage and in the selected Markdown export folder. Developer logs contain RPC status only.
+  Before public release, resolve whether this Bluetooth link is acceptable for recorded speech and transcripts, and
+  verify locked-screen recording, the advertised maximum hold, and folder recovery on a real Watch Pro 2 paired with
+  both Android and iOS.
 - Never sent: event locations, attendees, notes; notification senders' details beyond the text; precise coordinates.
 
 A real fix needs a key the watch and phone share that does not leave over the air; out of scope here.
+
+
+### Dicate directory browser (audio.transcribe steps 6–9)
+
+These operations are restricted to package `dictate` and its existing `speech` grant.
+They require the updated companion on both platforms. Notes are regular text files
+with `.md`, `.markdown` or `.txt` extensions directly in the selected directory;
+reading requires valid UTF-8. Subdirectories are excluded. Entries are sorted by
+modification time descending, with a stable filename/document-ID tie break. Each
+request refreshes directory metadata; edits during pagination can change ordering.
+
+- Step 6: `[6, offset:u32le]`. Response record 0 is total count `u32le`, followed
+  by at most 12 records, each `[note_id:16, filename:UTF-8 <=48 bytes]`. IDs bind
+  to companion-owned file records and remain stable across refreshes/restarts.
+- Step 9: `[9, offset:u32le]`, the preferred listing. Record 0 is the same
+  total count, followed by up to 15 entries; each entry is
+  `[note_id:16, filename_len:u8, filename:UTF-8, snippet_len:u8, snippet:UTF-8]`
+  with filename at most 48 bytes and snippet at most 48 bytes. The snippet is
+  the first meaningful body line, excluding blank lines, headings, HTML comments
+  and Dicate's generated `Month D, YYYY` lines, cut on a UTF-8 boundary. The
+  watch shows 15 entries per page and requests the next or previous page only
+  from its explicit page buttons. Older companions return `BAD_REQUEST` for step
+  9; the watch retries the same page with step 6 and shows filenames without
+  snippets.
+- Step 7: `[7, note_id:16, byte_offset:u32le]`. Record 0 is
+  `[more:u8, actual_offset:u32le]`; subsequent records contain up to 2400 bytes
+  of UTF-8 text in chunks of at most 120 bytes. Window boundaries avoid splitting
+  UTF-8 characters; requested offsets inside a character round down. An empty
+  file returns the metadata record alone. Read the next window at actual offset
+  plus the returned text byte count. The watch bounds memory to one window.
+- Step 8: `[8, note_id:16]`. A successful reply contains zero records and means
+  the file was deleted. The watch must ask the user to confirm before sending.
+  Failure retains the visible note and offers retry. Recovery metadata records a
+  tombstone before deletion so export retries cannot resurrect deleted notes.
+
+Missing/revoked folders, removed files, invalid text and provider errors return
+`UNAVAILABLE`; malformed arguments return `BAD_REQUEST`. Old companions reject
+these operations. Text windows use the same indexed reply framing and pacing as
+transcripts, but are independent of the recording session.

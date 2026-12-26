@@ -27,6 +27,8 @@ object Method {
     const val WEATHER = 0x30
     const val HTTP = 0x40
     const val HTTP_REQUEST = 0x41
+    /** Speech to text on the phone itself (docs/miniapp-rpc.md, `audio.transcribe`): a stream of chunks. */
+    const val AUDIO = 0x42
     const val NOTIFICATIONS = 0x50
     const val STORAGE_GET = 0x60
     const val STORAGE_PUT = 0x61
@@ -37,6 +39,11 @@ object Method {
     const val MEDIA_CONTROL = 0x81
     const val JOB_SET = 0x90
     const val JOB_DELETE = 0x91
+    const val HOME_ROOMS = 0xA0
+    const val HOME_CONTROLS = 0xA1
+    const val HOME_SCENES = 0xA2
+    const val HOME_SET = 0xA3
+    const val HOME_SCENE = 0xA4
 
     /** No cap: in `caps` always, after the others. */
     val FREE = listOf(STORAGE_GET, STORAGE_PUT, STORAGE_DELETE, BATTERY, JOB_SET, JOB_DELETE)
@@ -48,6 +55,9 @@ object Method {
 /** What the phone keeps between requests: the parts of a request not joined yet, and each package's store. */
 class RpcState(val storage: KeyValueStore) {
     val parts = RequestParts()
+    val audio = AudioStreams()
+    internal val noteStreams = mutableMapOf<String, NoteStream>()
+    internal val finishingNotes = mutableSetOf<String>()
     var now: () -> Long = System::currentTimeMillis
     private val notified = mutableMapOf<String, Long>()
 
@@ -66,6 +76,8 @@ object RpcStatus {
     const val UNAVAILABLE = 3
     const val ASK = 4
     const val TOO_LARGE = 5
+    const val OPEN_PHONE = 6
+    const val UNKNOWN = 7
 }
 
 /** A service's answer other than OK. */
@@ -279,10 +291,32 @@ fun parseHttpCall(p: ByteArray): HttpCall? {
 /** The user's headers (name to value), plus `Content-Type: application/json` for a body that starts with `{` or `[`
  *  when they set none. */
 fun requestHeaders(user: List<Pair<String, String>>, body: ByteArray): List<Pair<String, String>> {
-    val named = user.filter { it.first.isNotBlank() }
+    val named = user.filter { it.first.isNotBlank() && !it.first.startsWith("$") }
     val json = body.firstOrNull()?.let { it == '{'.code.toByte() || it == '['.code.toByte() } == true
     if (!json || named.any { it.first.equals("content-type", ignoreCase = true) }) return named
     return named + ("Content-Type" to "application/json")
+}
+
+/** `c` with each of the host's secrets (rows named `$name`, `settingsSecret`) in place of `$name$`: percent-encoded in
+ *  the address, as is in the body. A watch app writes `key=$key$` and never holds the key, which stays on the phone.
+ *  Only the secrets saved for the call's own host are used. null: the filled address goes to another host. */
+fun withSecrets(c: HttpCall, user: List<Pair<String, String>>): HttpCall? {
+    val secrets = user.filter { it.first.length > 1 && it.first.startsWith("$") }
+    if (secrets.isEmpty()) return c
+    fun escape(v: String) = v.toByteArray().joinToString("") { b ->
+        val ch = (b.toInt() and 0xFF).toChar()
+        if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch in "-._~") ch.toString() else "%%%02X".format(b.toInt() and 0xFF)
+    }
+    var url = c.url
+    var body = if (c.body.isEmpty()) null else runCatching {
+        Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(c.body)).toString() }.getOrNull()
+    for ((name, value) in secrets) {
+        url = url.replace("$name$", escape(value))
+        body = body?.replace("$name$", value)
+    }
+    val host = httpHost(url.toByteArray(), max = Int.MAX_VALUE) ?: return null
+    if (host != c.host) return null
+    return HttpCall(c.method, url, host, body?.toByteArray() ?: c.body)
 }
 
 /** Joins the parts of `http.request` (`index ‖ total ‖ chunk`), one open request per package. */
@@ -347,6 +381,14 @@ interface Phone {
     /** The records of a granted call; `RpcError` for any other status. For http.request `args` is the joined
      *  payload. */
     suspend fun call(pkg: String, method: Int, args: ByteArray): List<ByteArray>
+
+    /** audio.transcribe's `finish`: the phone's own speech recognizer, on the device only; the audio never leaves it. */
+    suspend fun transcribe(pkg: String, samples: ShortArray): String = throw RpcError(RpcStatus.UNAVAILABLE)
+    suspend fun browseNotes(args: ByteArray): List<ByteArray> = throw RpcError(RpcStatus.BAD_REQUEST)
+    suspend fun startNote(note: String?): Pair<String, String> = throw RpcError(RpcStatus.BAD_REQUEST)
+    suspend fun noteResult(operation: String): NoteResult? = null
+    suspend fun commitNote(operation: String, note: String, text: String): NoteResult =
+        throw RpcError(RpcStatus.UNAVAILABLE)
 }
 
 /** The reply messages to one message of `pkg`; null: not a request, nothing to send. */
@@ -357,10 +399,23 @@ suspend fun answer(pkg: String, msg: ByteArray, phone: Phone, budgetMs: Long = 7
     fun ok(cap: String) = grants[cap] == true && phone.osAllows(cap)
     if (method == Method.CAPS) {
         val fixed = listOf(Method.CALENDAR to "calendar", Method.LOCATION to "location", Method.WEATHER to "weather",
-            Method.NOTIFICATIONS to "notifications", Method.NOTIFY to "notify", Method.MEDIA to "media",
-            Method.MEDIA_CONTROL to "media").filter { ok(it.second) }.map { it.first }
+            Method.AUDIO to "speech", Method.NOTIFICATIONS to "notifications", Method.NOTIFY to "notify",
+            Method.MEDIA to "media", Method.MEDIA_CONTROL to "media").filter { ok(it.second) }.map { it.first }
         val http = if (grants.any { it.key.startsWith("http:") && it.value }) listOf(Method.HTTP, Method.HTTP_REQUEST) else emptyList()
         return replies(r.id, RpcStatus.OK, listOf(((fixed + http).sorted() + Method.FREE).map { it.toByte() }.toByteArray()))
+    }
+    // audio.transcribe: chunks before finish get no reply, so it has its own branch
+    if (method == Method.AUDIO) {
+        return try {
+            val records = answerAudio(pkg, r.id, r.args, phone) ?: return emptyList()
+            replies(r.id, RpcStatus.OK, records)
+        } catch (e: RpcError) {
+            replies(r.id, e.status)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            replies(r.id, RpcStatus.UNAVAILABLE)
+        }
     }
     // multi-part: no reply before the last part, then the joined payload stands for the args
     val args = if (method !in Method.MULTI_PART) r.args else try {
@@ -381,6 +436,8 @@ suspend fun answer(pkg: String, msg: ByteArray, phone: Phone, budgetMs: Long = 7
     }
     // iOS only: Android has no reminders API for other apps (docs/miniapp-rpc.md)
     if (method in Method.REMINDERS..Method.REMINDER_LISTS) return replies(r.id, RpcStatus.UNAVAILABLE)
+    // iOS only: Apple Home has no API outside iOS
+    if (method in Method.HOME_ROOMS..Method.HOME_SCENE) return replies(r.id, RpcStatus.UNAVAILABLE)
     val cap = capOf(method, args) ?: return replies(r.id, RpcStatus.BAD_REQUEST)
     if (cap.isNotEmpty()) when (grants[cap]) {
         null -> { phone.ask(pkg, cap, method == Method.HTTP_REQUEST); return replies(r.id, RpcStatus.ASK) }
@@ -394,6 +451,114 @@ suspend fun answer(pkg: String, msg: ByteArray, phone: Phone, budgetMs: Long = 7
     val result = withTimeoutOrNull(budgetMs) { run.await() }
         ?: return replies(r.id, RpcStatus.UNAVAILABLE).also { run.cancel() }
     return result.fold({ replies(r.id, RpcStatus.OK, it) }, { replies(r.id, (it as? RpcError)?.status ?: RpcStatus.UNAVAILABLE) })
+}
+
+internal data class NoteStream(val requestId: Int, val operation: String, val note: String)
+
+data class NoteResult(val note: String, val pending: Boolean, val text: String) {
+    fun records(): List<ByteArray> = listOf(byteArrayOf(if (pending) 1 else 0) + note.noteBytes()) +
+        transcriptRecords(text, TRANSCRIPT_MAX_RECORDS - 1)
+}
+
+private fun ByteArray.noteHex(): String = joinToString("") { "%02x".format(it.toInt() and 255) }
+private fun String.noteBytes(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+/** audio.transcribe's steps: 0 start (format 1), 1 chunk, 2 finish, 3 cancel. null: no reply (a chunk). */
+private suspend fun answerAudio(pkg: String, id: Int, args: ByteArray, phone: Phone): List<ByteArray>? {
+    val audio = phone.state.audio
+    fun permit() {
+        when (phone.grants(pkg)["speech"]) {
+            null -> { phone.ask(pkg, "speech", false); throw RpcError(RpcStatus.ASK) }
+            false -> throw RpcError(RpcStatus.DENIED)
+            true -> if (!phone.osAllows("speech")) throw RpcError(RpcStatus.DENIED)
+        }
+    }
+    val step = args.firstOrNull()?.toInt()?.and(0xFF) ?: throw RpcError(RpcStatus.BAD_REQUEST)
+    when (step) {
+        6, 7, 8, 9 -> {
+            if (pkg != "dictate") throw RpcError(RpcStatus.BAD_REQUEST)
+            permit()
+            return phone.browseNotes(args)
+        }
+        4 -> {
+            if (pkg != "dictate" || args.size !in listOf(2, 18) || args.u8(1) != 1)
+                throw RpcError(RpcStatus.BAD_REQUEST)
+            permit()
+            val selected = if (args.size == 18) args.copyOfRange(2, 18).noteHex() else null
+            val (operation, note) = phone.startNote(selected)
+            synchronized(audio) {
+                phone.state.noteStreams[pkg] = NoteStream(id, operation, note)
+                audio.start(pkg, id)
+            }
+            return listOf(operation.noteBytes())
+        }
+        0 -> {
+            if (args.size != 2 || args.u8(1) != 1) throw RpcError(RpcStatus.BAD_REQUEST)
+            permit()
+            synchronized(audio) { phone.state.noteStreams.remove(pkg) }
+            audio.start(pkg, id)
+            return emptyList()
+        }
+        1 -> {
+            // a chunk whose id is not the open stream's is ignored
+            if (!audio.isOpen(pkg, id)) return null
+            if (args.size < 4) { audio.drop(pkg, id); throw RpcError(RpcStatus.BAD_REQUEST) }
+            audio.chunk(pkg, id, args.le16(1), args.copyOfRange(3, args.size))
+            return null
+        }
+        2, 5 -> {
+            if (step == 2 && args.size != 1 || step == 5 && (pkg != "dictate" || args.size != 17))
+                throw RpcError(RpcStatus.BAD_REQUEST)
+            permit()
+            val operation = if (step == 5) args.copyOfRange(1, 17).noteHex() else null
+            if (operation == null) {
+                if (synchronized(audio) { phone.state.noteStreams[pkg]?.requestId == id })
+                    throw RpcError(RpcStatus.BAD_REQUEST)
+                audio.cached(pkg, id)?.let { return it }
+            } else if (!synchronized(audio) { phone.state.finishingNotes.add(operation) }) {
+                throw RpcError(RpcStatus.UNAVAILABLE)
+            }
+            try {
+                val stream = if (operation != null) {
+                    phone.noteResult(operation)?.let { return it.records() }
+                    val active = synchronized(audio) { phone.state.noteStreams[pkg] }
+                    if (active?.operation != operation) throw RpcError(RpcStatus.BAD_REQUEST)
+                    active
+                } else null
+                val audioId = stream?.requestId ?: id
+                if (stream != null) audio.cached(pkg, audioId)?.let { return it }
+                val (blocks, samples) = audio.pending(pkg, audioId) ?: throw RpcError(RpcStatus.BAD_REQUEST)
+                if (samples < AUDIO_SAMPLES_MIN) { audio.drop(pkg, audioId); throw RpcError(RpcStatus.BAD_REQUEST) }
+                val pcm = ShortArray(samples)
+                var o = 0
+                for (b in blocks) {
+                    val s = decodeAdpcm(b) ?: run { audio.drop(pkg, audioId); throw RpcError(RpcStatus.BAD_REQUEST) }
+                    s.copyInto(pcm, o)
+                    o += s.size
+                }
+                val upload = CoroutineScope(Dispatchers.IO).async { runCatching { phone.transcribe(pkg, pcm) } }
+                val result = withTimeoutOrNull(25_000) { upload.await() } ?: run { upload.cancel(); throw RpcError(RpcStatus.UNAVAILABLE) }
+                val text = result.getOrElse { throw RpcError((it as? RpcError)?.status ?: RpcStatus.UNAVAILABLE) }
+                val records = if (operation != null && stream != null && text.isNotBlank())
+                    phone.commitNote(operation, stream.note, text.trim()).records()
+                else transcriptRecords(text.trim())
+                synchronized(audio) {
+                    if (operation == null || phone.state.noteStreams[pkg]?.operation == operation)
+                        audio.finish(pkg, audioId, records)
+                }
+                return records
+            } finally {
+                if (operation != null) synchronized(audio) { phone.state.finishingNotes.remove(operation) }
+            }
+        }
+        3 -> {
+            if (args.size != 1) throw RpcError(RpcStatus.BAD_REQUEST)
+            synchronized(audio) { phone.state.noteStreams.remove(pkg) }
+            audio.cancel(pkg)
+            return emptyList()
+        }
+        else -> throw RpcError(RpcStatus.BAD_REQUEST)
+    }
 }
 
 private fun storage(st: KeyValueStore, pkg: String, method: Int, args: ByteArray): List<ByteArray> = when (method) {
