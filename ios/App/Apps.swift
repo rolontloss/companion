@@ -357,9 +357,11 @@ func versionText(_ v: UInt32) -> String { v >= 1024 ? "\(v >> 20).\(v >> 10 & 10
     func storePageNames(_ names: [String]) -> [String] { names.filter { bundledPages[$0] == nil } }
 
     /// Reads the app's settings page again (GitHub's 5 min cache aside); offline keeps the one from before.
+    /// A nightly build also asks for an app the store hasn't got, by its package name (its folder in the apps repo).
     func loadSettingsPage(_ package: String) async {
-        guard bundledPages[package] == nil, let l = listing(package),
-              let (data, r) = try? await URLSession.shared.data(from: settingsPageURL(l.slug, figos: l.device == figosDevice)) else { return }
+        let l = listing(package)
+        guard bundledPages[package] == nil, let slug = l?.slug ?? (isNightlyBuild ? package : nil),
+              let (data, r) = try? await URLSession.shared.data(from: settingsPageURL(slug, figos: l?.device == figosDevice)) else { return }
         switch (r as? HTTPURLResponse)?.statusCode {
         case 200: settingsPages[package] = String(data: data, encoding: .utf8)
         case 404: settingsPages[package] = nil

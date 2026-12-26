@@ -3,10 +3,21 @@ import Foundation
 // An app's settings page (docs/apps.md, "Settings pages"): one HTML file next to the app in fmctools/apps, shown in a
 // web view while the user looks at it. It has no network and can't leave its document; `fmc` below is all it reaches.
 
-/// Where the page of a store app is. Reviewed and merged with the app. File imports get a smaller bridge.
+/// A private nightly build (compiled with `FMC_NIGHTLY`): its pages come from the nightly apps branch, and apps the
+/// store hasn't got yet have pages too. Every other build reads fmctools/apps main and store apps only.
+#if FMC_NIGHTLY
+public let isNightlyBuild = true
+#else
+public let isNightlyBuild = false
+#endif
+
+/// Where the page of a store app is. Reviewed and merged with the app, so only that repo's pages ever run; a nightly
+/// build reads the branch it was built with, the rolontloss fork's `nightly`. File imports get a smaller bridge.
 /// ponytail: straight from GitHub; a file field on the store's record if GitHub ever is a problem
 public func settingsPageURL(_ slug: String, figos: Bool = false) -> URL {
-    URL(string: "https://raw.githubusercontent.com/fmctools/apps/main")!.appending(path: figos ? "figos" : "apps").appending(path: slug).appending(path: "settings.html")
+    URL(string: isNightlyBuild ? "https://raw.githubusercontent.com/rolontloss/apps/nightly"
+                               : "https://raw.githubusercontent.com/fmctools/apps/main")!
+        .appending(path: figos ? "figos" : "apps").appending(path: slug).appending(path: "settings.html")
 }
 
 /// The page behind our policy and bridge. They come first: no script of the page runs before them, and a policy the
