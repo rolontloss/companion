@@ -1,3 +1,5 @@
+> **This `nightly` branch is a personal integration branch of the rolontloss fork, rebuilt every night from fmctools main plus open work. It is not an FMC release: use fmctools main.**
+
 # FMC Companion
 
 Phone companion for the CMF Watch Pro 2 and the [FMC](https://fmc.tools) watch face store. MIT.
