@@ -42,9 +42,10 @@ actor KLock {
     private var apps: [Int: String] = [:]
     /// On figOS, whose apps have no slots: the one that asks now.
     private var caller = FigosCaller()
-    /// The stub's release, from the same read: PUSH needs 8, Weather's card 9.
+    /// What the watch can do, from the same read: PUSH and Weather's column card go only where it says so.
+    private var capabilities = Capabilities.derived(stub: 1, model: modelWp2)
+    /// The stub's release, from the same read: Ringtone's reports depend on it.
     private var stub: UInt32 = 1
-    private var model = modelWp2
     /// The Ringtone watch app's slot and header: its CRC tells which sound its reports are about.
     private var ringtoneHeader: (slot: Int, header: PackageHeader)?
 
@@ -78,7 +79,7 @@ actor KLock {
         guard let state else { return }
         apps = state.apps.mapValues(\.name)
         ringtoneHeader = state.apps.first { $0.value.name == Ringtone.package }.map { ($0.key, $0.value) }
-        (stub, model) = (state.stub.version, state.stub.model)
+        (stub, capabilities) = (state.stub.version, state.capabilities)
         if task == nil { start() }
         // an app deleted while it rang with the owner's sound: switch the watch back
         Task { await RingtoneModel.shared.connected(state, restarted: false) { try await self.shell($0) } }
@@ -103,7 +104,7 @@ actor KLock {
             }
             apps = state.apps.mapValues(\.name)
             ringtoneHeader = state.apps.first { $0.value.name == Ringtone.package }.map { ($0.key, $0.value) }
-            (stub, model) = (state.stub.version, state.stub.model)
+            (stub, capabilities) = (state.stub.version, state.capabilities)
             if self.link === link { self.session = session }
             // the watch is back (a restart, a reconnect): the Watch tab and Firmware page read it again
             WatchModel.shared.linkCameBack()
@@ -165,9 +166,9 @@ actor KLock {
             outcome(String(localized: "Ran, with nothing to show on the watch."))
             return DevLog.shared.log("\(line): nothing to push (\(records.count) records)")
         }
-        guard canPush(stub: stub) else {
-            outcome(String(localized: "Not sent: the watch's firmware is too old for it. Update it under Watch, Firmware."))
-            return DevLog.shared.log("\(line): stub \(stub) takes no PUSH (8+)")
+        guard capabilities.features.contains(.push) else {
+            outcome(String(localized: "Not sent: the watch's firmware is too old for it. Update it in Settings, Firmware."))
+            return DevLog.shared.log("\(line): the watch takes no PUSH")
         }
         guard let slot = apps.first(where: { $0.value == package })?.key else {
             outcome(String(localized: "Not sent: the app isn't on the watch."))
@@ -250,7 +251,7 @@ actor KLock {
         guard !WatchModel.shared.installing else { return nil }
         let phone = PhoneServices.shared
         let granted = phone.grants(weatherPackage)["weather"] == true && phone.osAllowed("weather")
-        return weatherCardSlot(stub: stub, model: model, apps: apps, granted: granted)
+        return weatherCardSlot(capabilities: capabilities, apps: apps, granted: granted)
     }
 
     /// Tells the watch app `package`, if it's the one on the screen, that its settings changed on the phone: once for

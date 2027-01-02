@@ -519,7 +519,9 @@ extension WidgetsModel {
     /// The app slot whose page this view is.
     func pageSlot(_ view: UInt16) -> Int? {
         let slot = Int(view) - Int(format.pageView)
-        return (0..<(WatchModel.shared.listedLoader?.slots ?? 24)).contains(slot) ? slot : nil
+        // the watch's own count; before it is read no view is known to be a page
+        guard let slots = WatchModel.shared.listedLoader?.slots else { return nil }
+        return (0..<slots).contains(slot) ? slot : nil
     }
 
     func appTitle(_ slot: Int) -> String? {

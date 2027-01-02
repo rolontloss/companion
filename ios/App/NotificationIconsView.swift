@@ -43,7 +43,7 @@ import WireKit
 
     func read(_ watch: WatchModel) async {
         guard phase != .reading, progress == nil else { return }
-        if let stub = watch.loader?.stub, stub.version < notificationIconsStub {
+        if let loader = watch.loader, !loader.capabilities.features.contains(.notificationIcons) {
             phase = .needsFirmware
             return
         }

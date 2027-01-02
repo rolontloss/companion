@@ -143,8 +143,8 @@ struct ContentView: View {
     /// Why the Pages row is off, nil when it is on: several pages need stub 69 on a Watch 3 Pro.
     private var pagesUnavailable: String? {
         if watch.device != "watch_3_pro" { return String(localized: "Only on the Watch 3 Pro") }
-        guard let stub = watch.loader?.stub.version else { return String(localized: "Needs the patched firmware") }
-        if stub < pagesStub { return String(localized: "Needs a newer patched firmware") }
+        guard let loader = watch.loader else { return String(localized: "Needs the patched firmware") }
+        if !loader.capabilities.features.contains(.pages) { return String(localized: "Needs a newer patched firmware") }
         return nil
     }
 

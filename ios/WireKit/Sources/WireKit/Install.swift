@@ -4,16 +4,6 @@ import Foundation
 
 public let loaderSlot = 0xFF
 
-/// The first Watch 3 Pro stub that takes app slots 24…127 (cmf-watch-sdk docs/abi-1.4.md, "128 app slots").
-public let slots128Stub: UInt32 = 71
-
-/// App slots on the watch, 0…n−1: 8 before stub 8, 16 from it, 24 from stub 29 on a Watch Pro 2 and stub 26 on a
-/// Watch 3 Pro, 128 from stub 71 on a Watch 3 Pro (cmf-watch-sdk src/wp2apps/install.py `slots`).
-public func appSlots(stub: UInt32, model: UInt8) -> Int {
-    if model == modelWp3 && stub >= slots128Stub { return 128 }
-    return stub >= (model == modelWp3 ? 26 : 29) ? 24 : stub >= 8 ? 16 : 8
-}
-
 /// The stub's release from INFO on 0xFE; 1 when the reply doesn't say.
 public func stubVersion(_ s: Requester) async throws -> UInt32 {
     try await stubInfo(s).version
@@ -131,15 +121,6 @@ func check(_ r: Data) throws -> Data {
     return Data(r.dropFirst())
 }
 
-/// Headers of the occupied slots (0…slots−1 and the loader).
-public func installed(_ s: Requester, slots: Int) async throws -> [Int: PackageHeader] {
-    var out: [Int: PackageHeader] = [:]
-    for slot in Array(0..<slots) + [loaderSlot] {
-        if let h = parseHeader(try check(try await s.call(Cmd.info, Data([UInt8(slot)])))) { out[slot] = h }
-    }
-    return out
-}
-
 /// Installs an app package into the slot of the same name, else the first free one, a loader package
 /// (kind 1) into slot L, and a figOS app (kind 3) into 0xFB (`figosInstall` waits for figOS's outcome); returns the slot. `busy` while that app (or the loader's menu) runs on the watch.
 /// An app's widget icon trailer goes to stub 10 as it is (the stub checks it and drops a broken one); an older stub
@@ -161,8 +142,10 @@ public func install(_ s: Requester, package: Data, progress: @Sendable (Double) 
     } else {
         let stub = info.version
         if stub < trailerStub { file = stripTrailer(package) }
-        let slots = appSlots(stub: stub, model: info.model)
-        let used = try await installed(s, slots: slots)
+        // the watch's own count and list (LIST from stub 73): no INFO for an empty slot
+        let caps = try await readCapabilities(s, stub: info)
+        let slots = caps.appSlots
+        let used = try await readApps(s, capabilities: caps).apps
         guard let free = used.first(where: { $0.key < slots && $0.value.name == pkg.name })?.key
             ?? (0..<slots).first(where: { used[$0] == nil }) else { throw InstallError.noFreeSlot(slots: slots) }
         slot = free

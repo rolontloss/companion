@@ -34,8 +34,10 @@ public struct LoaderState: Equatable, Sendable {
     public var loader: PackageHeader?
     /// slot → app
     public var apps: [Int: PackageHeader]
-    /// How many app slots this stub has.
-    public var slots: Int { appSlots(stub: stub.version, model: stub.model) }
+    /// What the watch can do: as it says it (stub 73), else by the stub number.
+    public var capabilities: Capabilities
+    /// How many app slots the watch has.
+    public var slots: Int { capabilities.appSlots }
     /// figOS runs on the watch (INFO 0xFC): no loader, no native apps; its apps are in `figosApps`.
     public var figos: Bool
     /// The firmware brings its own App Loader (`ownLoaderStub`, `volumeSlot`).
@@ -45,9 +47,10 @@ public struct LoaderState: Equatable, Sendable {
     /// figOS's `faces`; nil until read, and on a figOS that doesn't know the command.
     public var figosFaces: [FigosFace]?
 
-    public init(stub: Stub, loader: PackageHeader?, apps: [Int: PackageHeader], figos: Bool = false, ownLoader: Bool = false,
-                figosApps: [FigosApp]? = nil, figosFaces: [FigosFace]? = nil) {
+    public init(stub: Stub, loader: PackageHeader?, apps: [Int: PackageHeader], capabilities: Capabilities? = nil,
+                figos: Bool = false, ownLoader: Bool = false, figosApps: [FigosApp]? = nil, figosFaces: [FigosFace]? = nil) {
         (self.stub, self.loader, self.apps, self.figos) = (stub, loader, apps, figos)
+        self.capabilities = capabilities ?? .derived(stub: stub.version, model: stub.model)
         (self.ownLoader, self.figosApps, self.figosFaces) = (ownLoader, figosApps, figosFaces)
     }
 
@@ -77,7 +80,10 @@ public func parseStubReply(_ r: Data) -> Stub? {
 
 /// nil: no stub answered (stock firmware, or a stub without K, anything before fw-wp2.bin of 2026-11-13).
 /// INFO only reads headers; it also drops an install the stub had open, and nothing here opens one.
-public func readLoader(_ s: Requester, probe: Duration = .milliseconds(2500)) async throws -> LoaderState? {
+/// `known`: the app headers the phone kept from its last read of this watch. From stub 73 LIST says each slot's CRC and
+/// only a changed slot gets an INFO; an older stub gets an INFO per slot.
+public func readLoader(_ s: Requester, probe: Duration = .milliseconds(2500), known: [Int: PackageHeader] = [:])
+    async throws -> LoaderState? {
     let reply: Data
     do {
         // a stub answers at once; stock stays silent
@@ -92,11 +98,11 @@ public func readLoader(_ s: Requester, probe: Duration = .milliseconds(2500)) as
     }
     // figOS keeps no loader or native apps: its list comes from its console (figosList), not INFO
     if try await isFigos(s) { return LoaderState(stub: stub, loader: nil, apps: [:], figos: true) }
-    var apps: [Int: PackageHeader] = [:]
-    for slot in 0..<appSlots(stub: stub.version, model: stub.model) { apps[slot] = try await read(slot) }
-    var own = stub.version >= ownLoaderStub
+    let caps = try await readCapabilities(s, stub: stub)
+    let apps = try await readApps(s, capabilities: caps, known: known).apps
+    var own = caps.features.contains(.ownLoader)
     if !own {
         own = try await s.call(Cmd.info, Data([volumeSlot]), timeout: .seconds(4)).elementsEqual([Status.ok.rawValue, volumeMounted])
     }
-    return LoaderState(stub: stub, loader: try await read(loaderSlot), apps: apps, ownLoader: own)
+    return LoaderState(stub: stub, loader: try await read(loaderSlot), apps: apps, capabilities: caps, ownLoader: own)
 }

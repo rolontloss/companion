@@ -38,7 +38,9 @@ struct PageApp: Identifiable, Equatable {
     var changed: Bool { loaded && order != onWatchOrder }
     /// Stub 69: the cards that aren't pages, widget screens and stock screens, share the 8 with the pages.
     var others: Int { onWatch.map { $0.cards.count - format.pages($0).count } ?? 0 }
-    var hasRoom: Bool { listOnWatch != nil ? order.count < maxPages : others + order.count < format.shown }
+    var hasRoom: Bool { listOnWatch != nil ? order.count < pageSlots : others + order.count < format.shown }
+    /// Pages the watch keeps, as it says it (the page list's room).
+    private var pageSlots: Int { WatchModel.shared.listedLoader?.capabilities.pageSlots ?? maxPages }
     /// Apps that could get a page and have none.
     var unused: [PageApp] { pageApps.filter { !order.contains($0.slot) } }
 
@@ -151,7 +153,7 @@ struct PageApp: Identifiable, Equatable {
                 let features = try await declared(session, slot: slot)
                 found.append((slot, header.name, features?.contains(.page) == true))
             }
-            let stubList = state.stub.model == modelWp3 && state.stub.version >= pageListStub
+            let stubList = state.capabilities.features.contains(.pageList)
             return (found, stubList ? try await list(session) : nil)
         }
         apps = Dictionary(uniqueKeysWithValues: found.map { ($0.0, PageApp(slot: $0.0, name: $0.1)) })

@@ -65,11 +65,12 @@ public func weatherCard(_ records: [Data], hour: Int, fahrenheit: Bool = false) 
     return columnsRecord([first] + next)
 }
 
-/// Weather's slot when the phone may push its card: stub 10 or later, the app on the watch by its package name and
-/// holding the weather grant. Never a v1 card to an older stub: it would replace the app's own.
-public func weatherCardSlot(stub: UInt32, model: UInt8, apps: [Int: String], granted: Bool) -> Int? {
-    guard granted, canPushColumns(stub: stub) else { return nil }
-    return apps.filter { (0..<appSlots(stub: stub, model: model)).contains($0.key) && $0.value == weatherPackage }.keys.min()
+/// Weather's slot when the phone may push its card: a watch that takes column records (stub 10 or later), the app on
+/// the watch by its package name and holding the weather grant. Never a v1 card to an older stub: it would replace the
+/// app's own.
+public func weatherCardSlot(capabilities: Capabilities, apps: [Int: String], granted: Bool) -> Int? {
+    guard granted, capabilities.features.contains(.pushColumns) else { return nil }
+    return apps.filter { (0..<capabilities.appSlots).contains($0.key) && $0.value == weatherPackage }.keys.min()
 }
 
 /// When one session sends the card: once it opens, then when the hour changes. The same bytes are not sent again,
