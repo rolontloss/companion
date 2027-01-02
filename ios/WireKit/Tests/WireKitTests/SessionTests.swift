@@ -10,6 +10,8 @@ final class FakeStub: Link, @unchecked Sendable {
     var handler: (@Sendable (String, Data) -> Void)?
     var inbox: [Data] = []
     var status: Status = .ok
+    /// the running app's slot, as the stub's MSG checks it
+    var running: UInt8 = 2
     var foreign = false
     var pings = 0
 
@@ -39,8 +41,10 @@ final class FakeStub: Link, @unchecked Sendable {
             pings += 1
             notify(Uuid.cmdNotify, frame(c2: f.c2 | 0xA000, payload: Data([0, 2, 1]), key: key))
         case Cmd.msg:
-            if status == .ok { inbox.append(Data(plain.dropFirst())) }
-            notify(Uuid.cmdNotify, frame(c2: f.c2 | 0xA000, payload: Data([status.rawValue]), key: key))
+            let to = plain.first ?? 0xFF
+            let st: Status = to != 0xFF && to != running ? .noApp : status
+            if st == .ok { inbox.append(Data(plain.dropFirst())) }
+            notify(Uuid.cmdNotify, frame(c2: f.c2 | 0xA000, payload: Data([st.rawValue]), key: key))
         default: break
         }
     }
@@ -75,6 +79,16 @@ final class FakeStub: Link, @unchecked Sendable {
     stub.status = .noApp
     let (s, _) = try await KSession.open(link: stub, secretHex: stub.secret)
     await #expect(throws: WireError.noApp) { try await s.send(Data([1])) }
+}
+
+@Test func sendToOneSlotOnly() async throws {
+    let stub = FakeStub()
+    let (s, _) = try await KSession.open(link: stub, secretHex: stub.secret)
+    try await s.send(Data([1]), slot: 2)
+    #expect(stub.inbox == [Data([1])])
+    // another app runs: the message isn't delivered to it
+    await #expect(throws: WireError.noApp) { try await s.send(Data([2]), slot: 5) }
+    #expect(stub.inbox == [Data([1])])
 }
 
 @Test func pollingPingsWhileWaiting() async throws {

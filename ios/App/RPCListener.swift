@@ -35,6 +35,7 @@ actor KLock {
     private var task: Task<Void, Never>?
     private var holds = WatchHolds()
     private var link: BLELink?
+    /// The open K session while the link is up: Navigation sends on it.
     private var session: KSession?
     private var telling: Task<Void, Never>?
     /// slot → package name, from INFO
@@ -278,7 +279,57 @@ actor KLock {
         }
     }
 
+    /// What came of a send to a watch app.
+    enum Delivery: Equatable {
+        case sent
+        /// no K session: the watch is out of reach or the companion's link is down
+        case noWatch
+        /// the watch's app list has no such app
+        case notInstalled
+        /// the watch answered that the app isn't the one open
+        case notOpen
+        /// the app is paused (a call or an alert covers it) or its inbox stayed full for 10 s
+        case busy
+        case failed
+    }
+
+    /// The watch is connected (a K session is open).
+    var connected: Bool { session != nil }
+
+    /// Whether `package` is on the watch; nil before the app list was read.
+    func installed(_ package: String) -> Bool? {
+        apps.isEmpty ? nil : apps.values.contains(package)
+    }
+
+    /// App messages to the running watch app `package` (Navigation's turns to Vela Nav).
+    func sendToApp(_ package: String, _ messages: [Data]) async -> Delivery {
+        guard let session else { return .noWatch }
+        guard let slot = apps.first(where: { $0.value == package })?.key else { return .notInstalled }
+        do {
+            // to that app's slot only: another app open on the watch answers NO_APP instead of getting them
+            try await KLock.shared.run {
+                for m in messages { try await session.send(m, slot: UInt8(slot)) }
+            }
+            return .sent
+        } catch WireError.noApp {
+            return .notOpen
+        } catch WireError.refused {
+            return .busy
+        } catch {
+            DevLog.shared.log("\(package): send failed: \(error)")
+            return .failed
+        }
+    }
+
     private func handle(_ message: Data, slot: Int, _ session: KSession) async {
+        // Vela Nav's own protocol: its asks go to Navigation
+        if message.starts(with: Data("n1".utf8)) {
+            if apps[slot] == nil, let state = try? await KLock.shared.run({ try await readLoader(session) }) {
+                apps = state.apps.mapValues(\.name)
+            }
+            if apps[slot] == Navigator.package { Navigator.shared.receive(message) }
+            return
+        }
         guard message.starts(with: rpcPrefix) else { return }
         let figos = slot == Int(figosSlot)
         if figos, let on = parseFigosFind(message) { return await ring(on, session) }
@@ -325,7 +376,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
-        let package = r.notification.request.content.userInfo["package"] as? String
+        let info = r.notification.request.content.userInfo
+        if let kind = info["nav.start"] as? String {
+            await MainActor.run { Navigator.shared.startFromNotification(kind) }
+            return
+        }
+        let package = info["package"] as? String
         await MainActor.run { Permissions.shared.open = package }
     }
 
