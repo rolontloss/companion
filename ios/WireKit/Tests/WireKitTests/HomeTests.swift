@@ -101,7 +101,7 @@ private func list(_ v: [String: Any], _ key: String) -> [[String: Any]] { v[key]
     func calendar(fromDay: Int, days: Int) async throws -> [CalendarEvent] { [] }
     func location() async throws -> LocationFix { throw RPCStatus.unavailable }
     func weather() async throws -> (now: WeatherNow, hours: WeatherHours?, days: [WeatherDay]) { throw RPCStatus.unavailable }
-    func http(_ call: HTTPCall, package: String) async throws -> (code: Int, body: Data) { throw RPCStatus.unavailable }
+    func http(_ call: HTTPCall, package: String, limit: Int) async throws -> (code: Int, body: Data) { throw RPCStatus.unavailable }
     func notifications(limit: Int) async throws -> [PhoneNotification] { [] }
     func battery() async throws -> (level: Int, charging: Bool) { (1, false) }
     func notify(_ package: String, _ alert: PhoneAlert) async throws {}
