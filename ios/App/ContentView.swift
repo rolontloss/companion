@@ -259,6 +259,13 @@ struct ContentView: View {
                         }
                     }
                 }
+                if isNightlyBuild {
+                    Section {
+                        LabeledContent("Nightly build", value: nightlyBuilt)
+                    } footer: {
+                        Text("Settings pages come from the nightly apps branch.")
+                    }
+                }
                 Section("FMC account") {
                     if let user = account.user {
                         HStack(spacing: 14) {
@@ -289,7 +296,7 @@ struct ContentView: View {
                 }
                 NightlySection { path.append(.signIn) }
             }
-            .navigationTitle("FMC Companion")
+            .navigationTitle(isNightlyBuild ? "FMC Nightly" : "FMC Companion")
             // updates are checked right after each connect: the Firmware row shows them
             .task(id: watch.phase) { if case .checked = watch.phase { await FirmwareModel.shared.refresh(account) } }
             .navigationDestination(for: Route.self) { route in
@@ -866,3 +873,10 @@ extension View {
         listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
     }
 }
+
+/// When this copy of the app was built: its executable's date, for the Nightly build row.
+private let nightlyBuilt: String = {
+    guard let url = Bundle.main.executableURL,
+          let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else { return "" }
+    return date.formatted(date: .abbreviated, time: .shortened)
+}()

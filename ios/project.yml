@@ -52,7 +52,8 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDisplayName: FMC Companion
+        # the private nightly's build sets FMC_DISPLAY_NAME=FMC Nightly
+        CFBundleDisplayName: $(FMC_DISPLAY_NAME:default=FMC Companion)
         UILaunchScreen: {}
         UIBackgroundModes: [bluetooth-central, location]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
