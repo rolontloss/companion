@@ -1,4 +1,4 @@
-# notification-icons-vectors.json: the notification icon pack ("WPIC", stub 31, slot 0xF9) and its fnv1a32, written
+# notification-icons-vectors.json: the notification icon pack ("WPIC", stub 67, slot 0xF8) and its fnv1a32, written
 # straight from the wire spec here rather than through the app's code, so both ports are checked against a third one.
 #   python3 tools/notification-icons-vectors.py ios/WireKit/Tests/WireKitTests/notification-icons-vectors.json
 import json, struct, sys, zlib

@@ -1,15 +1,15 @@
 package tools.fmc.companion.wire
 
-// Notification icons on a Watch 3 Pro (stub 58): the stub keeps the ids of the apps whose notifications it has shown
-// and the phone reads that list with SEEN, then installs an icon pack ("WPIC") to the stub's own slot 0xF9 with
+// Notification icons on a Watch 3 Pro (stub 67): the stub keeps the ids of the apps whose notifications it has shown
+// and the phone reads that list with SEEN, then installs an icon pack ("WPIC") to the stub's own slot 0xF8 with
 // BEGIN/DATA/END, the same CRC and chunks as an app package but without the package header. The ids are personal
 // data: they stay on the phone and the watch. Port of ios/WireKit NotificationIcons.swift.
 
 /** The stub's slot for the icon pack (`/NAND:/wp2apps/T.pkg`). */
-const val ICON_SLOT = 0xF9
+const val ICON_SLOT = 0xF8
 
 /** The first stub that answers SEEN and takes an icon pack. */
-const val NOTIFICATION_ICONS_STUB = 58L
+const val NOTIFICATION_ICONS_STUB = 67L
 
 /** The app ids the watch has seen notifications from, in the stub's order (at most 128). An older stub answers SEEN
  *  with BadRequest: [InstallError.Refused] with [Status.BAD_REQUEST]. */

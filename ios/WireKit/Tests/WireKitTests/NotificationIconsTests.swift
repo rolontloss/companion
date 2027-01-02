@@ -116,7 +116,7 @@ private func solid(_ id: String, _ name: String = "x", pixel: UInt16 = 0) -> Ico
     #expect([d.le(UInt16.self, at: 0), d.le(UInt16.self, at: 2), d.le(UInt16.self, at: 4)] == [0, IconPack.rgb565(128, 128, 128), 0x001F])
 }
 
-/// SEEN scripted: the stub's list, or BadRequest as a stub before 58 answers.
+/// SEEN scripted: the stub's list, or BadRequest as a stub before 67 answers.
 final class FakeSeen: Requester, @unchecked Sendable {
     var ids: [String] = []
     var old = false
@@ -150,12 +150,12 @@ final class FakeSeen: Requester, @unchecked Sendable {
 
 @Test func iconPackGoesToItsSlot() async throws {
     let f = FakeInstaller()
-    f.stub = Data([0, 58, 0, 0, 0, 4, modelWp3])
+    f.stub = Data([0, 67, 0, 0, 0, 4, modelWp3])
     let pack = try IconPack.build([solid("a.one"), solid("b.two")])
     nonisolated(unsafe) var seen: [Double] = []
     try await installIconPack(f, pack: pack) { seen.append($0) }
     let writes = f.calls.filter { $0.0 != Cmd.info }
-    var begin = Data([0xF9])
+    var begin = Data([0xF8])
     begin.le(UInt32(pack.count))
     begin.le(crc32(pack))
     #expect(writes.first?.0 == Cmd.begin && writes.first?.1 == begin)
@@ -165,5 +165,5 @@ final class FakeSeen: Requester, @unchecked Sendable {
     #expect(seen.last == 1)
     await #expect(throws: InstallError.notAPackage) { try await installIconPack(f, pack: Data("WP2A".utf8)) { _ in } }
     try await removeIconPack(f)
-    #expect(f.calls.last.map { [$0.0] + [UInt16($0.1[0])] } == [Cmd.delete, 0xF9])
+    #expect(f.calls.last.map { [$0.0] + [UInt16($0.1[0])] } == [Cmd.delete, 0xF8])
 }

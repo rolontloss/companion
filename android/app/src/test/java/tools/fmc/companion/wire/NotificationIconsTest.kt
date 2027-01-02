@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** SEEN scripted: the stub's list, or BadRequest as a stub before 58 answers. */
+/** SEEN scripted: the stub's list, or BadRequest as a stub before 67 answers. */
 class FakeSeen : Requester {
     var ids = listOf<String>()
     var old = false
@@ -114,19 +114,19 @@ class NotificationIconsTest {
     }
 
     @Test fun iconPackGoesToItsSlot() = runBlocking {
-        val f = FakeInstaller().apply { stub = bytes(0, 58, 0, 0, 0, 4, MODEL_WP3) }
+        val f = FakeInstaller().apply { stub = bytes(0, 67, 0, 0, 0, 4, MODEL_WP3) }
         val pack = IconPack.build(listOf(solid("a.one"), solid("b.two")))
         val seen = mutableListOf<Double>()
         installIconPack(f, pack) { seen += it }
         val writes = f.calls.filter { it.first != Cmd.INFO }
         assertEquals(Cmd.BEGIN, writes.first().first)
-        assertContentEquals(buf { u8(0xF9); le32(pack.size.toLong()); le32(crc32(pack)) }, writes.first().second)
+        assertContentEquals(buf { u8(0xF8); le32(pack.size.toLong()); le32(crc32(pack)) }, writes.first().second)
         assertTrue(writes.drop(1).dropLast(1).all { it.first == Cmd.DATA_WP3 })
         assertEquals(2 + (pack.size + 127) / 128, writes.size)
         assertEquals(Cmd.END, writes.last().first)
         assertEquals(1.0, seen.last())
         assertFailsWith<InstallError.NotAPackage> { installIconPack(f, "WP2A".toByteArray()) {} }
         removeIconPack(f)
-        assertEquals(Cmd.DELETE to 0xF9, f.calls.last().let { it.first to it.second.u8(0) })
+        assertEquals(Cmd.DELETE to 0xF8, f.calls.last().let { it.first to it.second.u8(0) })
     }
 }
