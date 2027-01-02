@@ -10,8 +10,11 @@ import Foundation
 public let pagesStub: UInt32 = 69
 /// The first Watch 3 Pro stub that keeps the pages apart from the card list: any number, one per app slot.
 public let pageListStub: UInt32 = 70
-/// One page per app slot at most.
+/// The page list holds 24 pages at most; any app slot the watch has may be one of them (cmf-watch-sdk docs/abi-1.4.md,
+/// "128 app slots on the Watch 3 Pro": views 0x151 + slot, 0x151…0x1D0).
 public let maxPages = 24
+/// Slots a page can be for: 0…127 on a Watch 3 Pro from stub 71 (the Watch Pro 2 keeps its 24).
+public let pageSlots = 128
 /// INFO's second byte for the declarations record.
 let infoFeatures: UInt8 = 1
 
@@ -44,7 +47,7 @@ public func declared(_ s: Requester, slot: Int) async throws -> AppFeatures? {
 extension CardFormat {
     /// The app slot whose page this card is.
     public func pageSlot(_ card: Card) -> Int? {
-        guard case .view(let v) = card, v >= pageView, v < pageView + 24 else { return nil }
+        guard case .view(let v) = card, v >= pageView, v < pageView + UInt16(self == .pro2 ? 24 : pageSlots) else { return nil }
         return Int(v - pageView)
     }
 
@@ -89,6 +92,6 @@ public func stubPages(_ s: Requester) async throws -> [Int] {
 
 /// Sets the pages (stub 70) and returns them as the watch has them now.
 public func setStubPages(_ s: Requester, _ slots: [Int]) async throws -> [Int] {
-    precondition(slots.count <= maxPages && Set(slots).count == slots.count && slots.allSatisfy { (0..<maxPages).contains($0) })
+    precondition(slots.count <= maxPages && Set(slots).count == slots.count && slots.allSatisfy { (0..<pageSlots).contains($0) })
     return try parsePages(try await s.call(Cmd.pages, encodePages(slots)))
 }

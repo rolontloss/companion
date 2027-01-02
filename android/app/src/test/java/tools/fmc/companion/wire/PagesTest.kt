@@ -40,7 +40,11 @@ class PagesTest {
         val f = CardFormat.PRO3
         assertEquals(0, f.pageSlot(Card.View(0x151)))
         assertEquals(23, f.pageSlot(Card.View(0x168)))
-        assertNull(f.pageSlot(Card.View(0x169)))
+        assertEquals(24, f.pageSlot(Card.View(0x169)))
+        assertEquals(127, f.pageSlot(Card.View(0x1D0)))
+        assertNull(f.pageSlot(Card.View(0x1D1)))
+        assertEquals(23, CardFormat.PRO2.pageSlot(Card.View(0x10F)))
+        assertNull(CardFormat.PRO2.pageSlot(Card.View(0x110)))
         assertNull(f.pageSlot(Card.View(0x147)), "the Apps menu view is no page")
         assertNull(f.pageSlot(Card.Mapped(0x151)))
         assertEquals(1, CardFormat.PRO2.pageSlot(Card.View(0xF9)))

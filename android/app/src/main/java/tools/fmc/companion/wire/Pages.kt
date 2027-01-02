@@ -12,6 +12,9 @@ const val PAGES_STUB = 69L
 const val PAGE_LIST_STUB = 70L
 /** One page per app slot at most. */
 const val MAX_PAGES = 24
+
+/** Slots a page can be for: 0..127 on a Watch 3 Pro from stub 71 (cmf-watch-sdk docs/abi-1.4.md, views 0x151 + slot). */
+const val PAGE_SLOTS = 128
 /** INFO's second byte for the declarations record. */
 private const val INFO_FEATURES = 1
 
@@ -38,7 +41,7 @@ suspend fun declared(s: Requester, slot: Int): Int? = parseDeclared(s.call(Cmd.I
 
 /** The app slot whose page this card is. */
 fun CardFormat.pageSlot(card: Card): Int? =
-    (card as? Card.View)?.view?.takeIf { it >= pageView && it < pageView + 24 }?.let { it - pageView }
+    (card as? Card.View)?.view?.takeIf { it >= pageView && it < pageView + (if (this == CardFormat.PRO2) 24 else PAGE_SLOTS) }?.let { it - pageView }
 
 /** The screens are a ring with the face in it (Cards.kt): the list's first card is one swipe left of the face and its
  * last one swipe right. A Watch 3 Pro's own "Add page" puts pages last, a Watch Pro 2's first. */
@@ -72,6 +75,6 @@ suspend fun stubPages(s: Requester): List<Int> = parsePages(s.call(Cmd.PAGES, by
 
 /** Sets the pages (stub 70) and returns them as the watch has them now. */
 suspend fun setStubPages(s: Requester, slots: List<Int>): List<Int> {
-    require(slots.size <= MAX_PAGES && slots.toSet().size == slots.size && slots.all { it in 0 until MAX_PAGES })
+    require(slots.size <= MAX_PAGES && slots.toSet().size == slots.size && slots.all { it in 0 until PAGE_SLOTS })
     return parsePages(s.call(Cmd.PAGES, encodePages(slots)))
 }

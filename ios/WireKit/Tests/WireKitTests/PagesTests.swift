@@ -41,7 +41,11 @@ private func pagesVectors() throws -> PagesVectors {
     let f = CardFormat.pro3
     #expect(f.pageSlot(.view(0x151)) == 0)
     #expect(f.pageSlot(.view(0x168)) == 23)
-    #expect(f.pageSlot(.view(0x169)) == nil)
+    #expect(f.pageSlot(.view(0x169)) == 24, "slot 24 from stub 71")
+    #expect(f.pageSlot(.view(0x1D0)) == 127)
+    #expect(f.pageSlot(.view(0x1D1)) == nil)
+    #expect(CardFormat.pro2.pageSlot(.view(0x10F)) == 23)
+    #expect(CardFormat.pro2.pageSlot(.view(0x110)) == nil, "the Watch Pro 2 keeps 24")
     #expect(f.pageSlot(.view(0x147)) == nil, "the Apps menu view is no page")
     #expect(f.pageSlot(.mapped(0x151)) == nil)
     #expect(CardFormat.pro2.pageSlot(.view(0xF9)) == 1)
