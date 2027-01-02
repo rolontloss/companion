@@ -2,11 +2,11 @@
 # (WireKit Pages.swift, Android wire Pages.kt):
 #   - "order": a card list, the pages to put on it nearest the face first, and the list that comes out
 #     (wp2apps.cards.with_pages; "full" when the watch would not take that many cards), plus the pages read back
-#   - "declared": INFO [slot, 1] replies (stub 60) and the flags in them (wp2apps.install.declared), null = empty slot
-#   - "stubList": stub 61 keeps the pages apart from the card list: PAGES set requests for these pages
+#   - "declared": INFO [slot, 1] replies (stub 69) and the flags in them (wp2apps.install.declared), null = empty slot
+#   - "stubList": stub 70 keeps the pages apart from the card list: PAGES set requests for these pages
 #     (wp2apps.cards.encode_pages), and replies with the pages in them (decode_pages); "bad" replies are refused
 #   $CMF_SDK/.venv/bin/python tools/pages-vectors.py > ios/WireKit/Tests/WireKitTests/pages-vectors.json
-# CMF_SDK: a cmf-watch-sdk checkout with stub 61's page list (default ~/Developer/pet/cmf-watch-sdk).
+# CMF_SDK: a cmf-watch-sdk checkout with stub 70's page list (default ~/Developer/pet/cmf-watch-sdk).
 import asyncio, json, os, sys
 
 sys.path.insert(0, os.path.join(os.path.expanduser(os.environ.get("CMF_SDK", "~/Developer/pet/cmf-watch-sdk")), "src"))

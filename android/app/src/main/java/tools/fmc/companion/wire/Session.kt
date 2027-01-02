@@ -38,7 +38,7 @@ object Cmd {
     const val DATA_WP3 = 0x90A9
     /** The notification apps the stub has seen, one per request (stub 67, NotificationIcons.kt). */
     const val SEEN = 0x90AA
-    /** The app pages a Watch 3 Pro stub keeps apart from the card list (stub 61, Pages.kt). */
+    /** The app pages a Watch 3 Pro stub keeps apart from the card list (stub 70, Pages.kt). */
     const val PAGES = 0x90AB
     const val EVENT = 0xB0A6
 }

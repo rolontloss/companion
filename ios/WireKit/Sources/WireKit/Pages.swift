@@ -1,15 +1,15 @@
 import Foundation
 
-// Watch apps as pages next to the face (cmf-watch-sdk docs/app-guide.md, "Page"). From stub 60 a Watch 3 Pro runs
+// Watch apps as pages next to the face (cmf-watch-sdk docs/app-guide.md, "Page"). From stub 69 a Watch 3 Pro runs
 // several, one app at a time: the page in view has the app, the others show its last screen till they are swiped in.
-// On stub 60 the pages are view cards in the card list (Cards.swift), so the list's order is their order and they
-// share its 8 cards with the watch's own. From stub 61 the stub keeps them apart (PAGES), one per app slot. The stub
+// On stub 69 the pages are view cards in the card list (Cards.swift), so the list's order is their order and they
+// share its 8 cards with the watch's own. From stub 70 the stub keeps them apart (PAGES), one per app slot. The stub
 // tells which apps declare a page: INFO with a second byte answers the header and then the app's declarations record.
 
 /// The first Watch 3 Pro stub with several pages and INFO with the declarations.
-public let pagesStub: UInt32 = 60
+public let pagesStub: UInt32 = 69
 /// The first Watch 3 Pro stub that keeps the pages apart from the card list: any number, one per app slot.
-public let pageListStub: UInt32 = 61
+public let pageListStub: UInt32 = 70
 /// One page per app slot at most.
 public let maxPages = 24
 /// INFO's second byte for the declarations record.
@@ -36,7 +36,7 @@ public func parseDeclared(_ r: Data) throws -> AppFeatures? {
     return rec.prefix(4).elementsEqual("WP2F".utf8) ? AppFeatures(rawValue: rec[rec.startIndex + 4]) : []
 }
 
-/// What the app in `slot` declares, from the watch (stub 60 on a Watch 3 Pro; an older stub refuses it).
+/// What the app in `slot` declares, from the watch (stub 69 on a Watch 3 Pro; an older stub refuses it).
 public func declared(_ s: Requester, slot: Int) async throws -> AppFeatures? {
     try parseDeclared(try await s.call(Cmd.info, Data([UInt8(slot), infoFeatures])))
 }
@@ -81,13 +81,13 @@ public func parsePages(_ r: Data) throws -> [Int] {
     return body.dropFirst().map(Int.init)
 }
 
-/// The pages the stub keeps (stub 61), nearest the face first; every page the watch shows, also ones an older stub
+/// The pages the stub keeps (stub 70), nearest the face first; every page the watch shows, also ones an older stub
 /// left in the card list.
 public func stubPages(_ s: Requester) async throws -> [Int] {
     try parsePages(try await s.call(Cmd.pages, Data([0])))
 }
 
-/// Sets the pages (stub 61) and returns them as the watch has them now.
+/// Sets the pages (stub 70) and returns them as the watch has them now.
 public func setStubPages(_ s: Requester, _ slots: [Int]) async throws -> [Int] {
     precondition(slots.count <= maxPages && Set(slots).count == slots.count && slots.allSatisfy { (0..<maxPages).contains($0) })
     return try parsePages(try await s.call(Cmd.pages, encodePages(slots)))

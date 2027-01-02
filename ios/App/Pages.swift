@@ -2,8 +2,8 @@ import SwiftUI
 import WireKit
 
 // Watch apps as pages next to the face (WireKit Pages.swift): which apps have one, and their order from the face. A
-// Watch 3 Pro with stub 60 or later runs several. From stub 61 the stub keeps them (PAGES, one per app slot), read and
-// written over K like the apps themselves. On stub 60 they are cards in the widget list, shared with the watch's own 8,
+// Watch 3 Pro with stub 69 or later runs several. From stub 70 the stub keeps them (PAGES, one per app slot), read and
+// written over K like the apps themselves. On stub 69 they are cards in the widget list, shared with the watch's own 8,
 // so this reads and writes that list over the stock session, as the Widgets page does (Nothing X closed). Edits stay
 // on the phone until Save.
 
@@ -18,9 +18,9 @@ struct PageApp: Identifiable, Equatable {
 @MainActor @Observable final class PagesModel {
     static let shared = PagesModel()
 
-    /// Stub 60: the card list as the watch last told it; nil = not read yet, or a stub 61.
+    /// Stub 69: the card list as the watch last told it; nil = not read yet, or a stub 70.
     private(set) var onWatch: CardList?
-    /// Stub 61: the pages the stub keeps, nearest the face first; nil = not read yet, or a stub 60.
+    /// Stub 70: the pages the stub keeps, nearest the face first; nil = not read yet, or a stub 69.
     private(set) var listOnWatch: [Int]?
     /// slot → app, for every app on the watch.
     private(set) var apps: [Int: PageApp] = [:]
@@ -36,7 +36,7 @@ struct PageApp: Identifiable, Equatable {
     var loaded: Bool { onWatch != nil || listOnWatch != nil }
     var onWatchOrder: [Int] { listOnWatch ?? onWatch.map(format.pages) ?? [] }
     var changed: Bool { loaded && order != onWatchOrder }
-    /// Stub 60: the cards that aren't pages, widget screens and stock screens, share the 8 with the pages.
+    /// Stub 69: the cards that aren't pages, widget screens and stock screens, share the 8 with the pages.
     var others: Int { onWatch.map { $0.cards.count - format.pages($0).count } ?? 0 }
     var hasRoom: Bool { listOnWatch != nil ? order.count < maxPages : others + order.count < format.shown }
     /// Apps that could get a page and have none.
@@ -105,12 +105,12 @@ struct PageApp: Identifiable, Equatable {
         })
     }
 
-    /// Stub 61: the pages as the watch has them.
+    /// Stub 70: the pages as the watch has them.
     private static let current: @Sendable (KSession) async throws -> ([Int], Bool) = { session in
         (try await stubPages(session), false)
     }
 
-    /// Reads the apps over K, then on stub 61 runs `list` on the same K session, shows the pages it returns and hands
+    /// Reads the apps over K, then on stub 70 runs `list` on the same K session, shows the pages it returns and hands
     /// them to `done` (with `list`'s flag); on an older stub `stock` gets a stock session (a bind when needed and `bind`
     /// allows it).
     private func run(bind: Bool, list: @escaping @Sendable (KSession) async throws -> ([Int], Bool),
@@ -139,7 +139,7 @@ struct PageApp: Identifiable, Equatable {
         }
     }
 
-    /// The apps on the watch and which of them declare a page, over K; on stub 61 also `list`'s result, on the same
+    /// The apps on the watch and which of them declare a page, over K; on stub 70 also `list`'s result, on the same
     /// session (nil: an older stub, whose pages are in the card list).
     private func readApps(_ link: BLELink, _ list: @escaping @Sendable (KSession) async throws -> ([Int], Bool))
         async throws -> ([Int], Bool)? {

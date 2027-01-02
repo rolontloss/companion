@@ -140,7 +140,7 @@ struct ContentView: View {
         CommandLine.arguments.contains("-widgets") ? [.widgets] : CommandLine.arguments.contains("-pages") ? [.pages] : CommandLine.arguments.contains("-signin") ? [.signIn] : CommandLine.arguments.contains("-firmware") ? [.firmware] : []
     }
 
-    /// Why the Pages row is off, nil when it is on: several pages need stub 60 on a Watch 3 Pro.
+    /// Why the Pages row is off, nil when it is on: several pages need stub 69 on a Watch 3 Pro.
     private var pagesUnavailable: String? {
         if watch.device != "watch_3_pro" { return String(localized: "Only on the Watch 3 Pro") }
         guard let stub = watch.loader?.stub.version else { return String(localized: "Needs the patched firmware") }

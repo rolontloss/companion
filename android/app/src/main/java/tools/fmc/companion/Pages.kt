@@ -56,8 +56,8 @@ import tools.fmc.companion.wire.stubPages
 import tools.fmc.companion.wire.withPages
 
 // Watch apps as pages next to the face (wire/Pages.kt): which apps have one, and their order from the face. A Watch 3
-// Pro with stub 60 or later runs several. From stub 61 the stub keeps them (PAGES, one per app slot), read and written
-// over K like the apps themselves. On stub 60 they are cards in the widget list, shared with the watch's own 8, so this
+// Pro with stub 69 or later runs several. From stub 70 the stub keeps them (PAGES, one per app slot), read and written
+// over K like the apps themselves. On stub 69 they are cards in the widget list, shared with the watch's own 8, so this
 // reads and writes that list over the stock session, as Widgets does (Nothing X closed). Edits stay on the phone until
 // Save. Port of ios/App/Pages.swift.
 
@@ -67,10 +67,10 @@ data class PageApp(val slot: Int, val name: String) {
 }
 
 object PagesModel {
-    /** Stub 60: the card list as the watch last told it; null = not read yet, or a stub 61. */
+    /** Stub 69: the card list as the watch last told it; null = not read yet, or a stub 70. */
     var onWatch by mutableStateOf<CardList?>(null)
         private set
-    /** Stub 61: the pages the stub keeps, nearest the face first; null = not read yet, or a stub 60. */
+    /** Stub 70: the pages the stub keeps, nearest the face first; null = not read yet, or a stub 69. */
     var listOnWatch by mutableStateOf<List<Int>?>(null)
         private set
     /** slot → app, for every app on the watch. */
@@ -92,7 +92,7 @@ object PagesModel {
     val loaded get() = onWatch != null || listOnWatch != null
     private val onWatchOrder get() = listOnWatch ?: onWatch?.let(format::pages) ?: emptyList()
     val changed get() = loaded && order != onWatchOrder
-    /** Stub 60: the cards that aren't pages, widget screens and stock screens, share the 8 with the pages. */
+    /** Stub 69: the cards that aren't pages, widget screens and stock screens, share the 8 with the pages. */
     private val others get() = onWatch?.let { it.cards.size - format.pages(it).size } ?: 0
     val hasRoom get() = if (listOnWatch != null) order.size < MAX_PAGES else others + order.size < format.shown
     /** Apps that could get a page and have none. */
@@ -161,7 +161,7 @@ object PagesModel {
         }
     }
 
-    /** Reads the apps over K, then on stub 61 shows what [list] returns on the same K session; on an older stub [body]
+    /** Reads the apps over K, then on stub 70 shows what [list] returns on the same K session; on an older stub [body]
      * gets a stock session (a bind when needed and [bind] allows it). */
     private suspend fun run(context: Context, store: SecureStore, bind: Boolean, list: (suspend (KSession) -> List<Int>)?,
                             body: suspend (StockSession) -> Unit) {
@@ -186,7 +186,7 @@ object PagesModel {
         }
     }
 
-    /** The apps on the watch and which of them declare a page, over K; on stub 61 also [list]'s result, on the same
+    /** The apps on the watch and which of them declare a page, over K; on stub 70 also [list]'s result, on the same
      * session (null: an older stub, whose pages are in the card list, or no [list]). */
     private suspend fun readApps(link: BleLink, store: SecureStore, list: (suspend (KSession) -> List<Int>)?): List<Int>? {
         val (found, pages) = kLock.withLock {
@@ -206,7 +206,7 @@ object PagesModel {
     }
 }
 
-/** Why the Pages row is off, null when it is on: several pages need stub 60 on a Watch 3 Pro. */
+/** Why the Pages row is off, null when it is on: several pages need stub 69 on a Watch 3 Pro. */
 fun pagesUnavailable(model: AppModel): Int? = when {
     lastWatchDevice != "watch_3_pro" -> R.string.only_watch_3_pro
     model.loader == null -> R.string.needs_patched_firmware
