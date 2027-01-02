@@ -522,6 +522,8 @@ struct AppsTab: View {
                     // "hostedkey:<name>": speech settings for audio.transcribe
                     if value == "firmware" { FirmwareView() }
                     else if value == "installed" { InstalledView() }
+                    else if value == "categories" { CategoriesView() }
+                    else if value.hasPrefix("category:"), let c = AppCategory(rawValue: String(value.dropFirst(9))) { CategoryView(category: c) }
                     else if value == "directions" { DirectionsView() }
                     else if value.hasPrefix("store:") { AppView(name: String(value.dropFirst(6)), store: true).zoomed(from: value, in: zoom) }
                     else if value.hasPrefix("hostedkey:") { SpeechSettingsView(package: String(value.dropFirst("hostedkey:".count))) }
@@ -742,26 +744,38 @@ struct GetButton: View {
     @Environment(\.push) private var push
     let app: WatchApp
     var large = false
+    /// On a picture: a light pill, as the App Store's on its cards.
+    var onMedia = false
 
     var body: some View {
-        let width: CGFloat = large ? 84 : 72
+        let width: CGFloat = large ? 84 : 74
         // queued by Update All: an empty ring till its turn
         if let p = AppUpdates.shared.progress[app.name] ?? (AppUpdates.shared.queued.contains(app.name) ? 0 : nil) {
             ProgressRing(value: p).frame(width: 28, height: 28).frame(width: width)
         } else if app.slot != nil, app.update == nil {
             // as the App Store: what you have opens, here to its page on the watch
-            Button { push(app.name) } label: {
-                Text("Open").fontWeight(.bold).frame(minWidth: width - 24)
-            }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(large ? .regular : .small)
+            Button { push(app.name) } label: { pill(String(localized: "Open"), width: width) }
+                .buttonStyle(.plain)
         } else {
             Button { Task { await AppUpdates.shared.update(app.name, watch) } } label: {
-                Text(app.slot == nil ? "Get" : "Update").fontWeight(.bold).frame(minWidth: width - 24)
+                pill(app.slot == nil ? String(localized: "Get") : String(localized: "Update"), width: width)
             }
-            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(large ? .regular : .small)
+            .buttonStyle(.plain)
             // not read yet is fine: the install connects first
             .disabled(StoreApps.shared.listing(app.name)?.package == nil)
         }
+    }
+
+    /// The App Store's pill: grey with the accent's text; filled on an app's own page, light on a picture.
+    private func pill(_ title: String, width: CGFloat) -> some View {
+        let filled = large && app.slot == nil
+        return Text(title)
+            .font((large ? Font.body : .subheadline).weight(.bold))
+            .foregroundStyle(filled ? Color.fmcOnAccent : onMedia ? .white : Color.fmcAccent)
+            .frame(minWidth: width, minHeight: large ? 34 : 30)
+            .background(filled ? AnyShapeStyle(Color.fmcAccent) : onMedia ? AnyShapeStyle(.white.opacity(0.25)) : AnyShapeStyle(Color(.tertiarySystemFill)),
+                        in: .capsule)
+            .contentShape(.capsule)
     }
 }
 

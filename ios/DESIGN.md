@@ -30,8 +30,9 @@ work around the rule; the screen doesn't change to suit it.
    moving branch. A release build reads fmctools/apps main, as before.
 5. **Tabs by what you do:** Watch, Apps, Faces, Settings. Directions lives on the Vela Nav app's page.
    Apps is the Store, laid out as the App Store and the Watch app do: the watch's own apps on an On Your Watch shelf
-   at the top (See All opens the full list to order, delete and answer requests), then a featured app, updates, New
-   and a shelf per category, then every app. Owned apps say Open, others Get; an install shows its ring on the shelf.
+   at the top (its title opens the full list to order, delete and answer requests), category pills under the title,
+   a featured carousel, updates, New, Popular, Browse Categories tiles, a shelf per category, Recently Updated, then
+   every app. Each category has its own page. Shelf titles carry a chevron, buttons are the App Store's grey pills. Owned apps say Open, others Get; an install shows its ring on the shelf.
    An icon zooms into its page (iOS 18). The last store read is saved, so the Store opens at once and offline.
 6. **Nightly versus release.** The Watch tab says which nightly kit the watch runs (its CAPS build id, else its stub
    and App Loader) and which kit this phone build was made for, and shows a problem with a fix when they differ.

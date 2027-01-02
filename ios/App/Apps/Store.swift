@@ -43,7 +43,10 @@ struct AppsView: View {
             ScrollViewReader { proxy in
                 List {
                     Section {
-                        if browsing { OnYourWatch(store: all) } else { Color.clear.frame(height: 1) }
+                        if browsing {
+                            if !loading { CategoryPills(apps: all) }
+                            OnYourWatch(store: all)
+                        } else { Color.clear.frame(height: 1) }
                     }
                     .id("top")
                     .listRowInsets(EdgeInsets())
@@ -169,27 +172,28 @@ struct OnYourWatch: View {
         let updates = on.filter { $0.update != nil }
         let asks = perms.asks(watch).count
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("On Your Watch").font(.title2.weight(.bold))
-                    Text(subtitle(loader, on)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if loader != nil {
-                    Button("See All") { push("installed") }
-                        .font(.body.weight(.medium)).foregroundStyle(.secondary).buttonStyle(.borderless)
-                } else if case .checked(nil) = watch.phase {
-                    Button("Firmware") { push("firmware") }
-                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small).fontWeight(.bold)
-                } else {
-                    Button { Task { await watch.refresh() } } label: {
-                        if watch.isChecking { ProgressView() } else { Text("Connect").fontWeight(.bold) }
+            if loader != nil {
+                ShelfHeader(title: String(localized: "On Your Watch"), subtitle: subtitle(loader, on)) { push("installed") }
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("On Your Watch").font(.title2.weight(.bold))
+                        Text(subtitle(loader, on)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
-                    .disabled(watch.isChecking)
+                    Spacer(minLength: 8)
+                    if case .checked(nil) = watch.phase {
+                        Button("Firmware") { push("firmware") }
+                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small).fontWeight(.bold)
+                    } else {
+                        Button { Task { await watch.refresh() } } label: {
+                            if watch.isChecking { ProgressView() } else { Text("Connect").fontWeight(.bold) }
+                        }
+                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
+                        .disabled(watch.isChecking)
+                    }
                 }
+                .padding(.horizontal, 20)
             }
-            .padding(.horizontal, 20)
             if !apps.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
@@ -277,15 +281,28 @@ struct StoreHome: View {
         let shown = filter.category == nil ? found : found.filter { category($0) == filter.category }
         let browsing = filter == StoreFilter() && query.isEmpty
         if browsing {
-            if let featured = featured(listed) { bare { FeaturedCard(app: featured) } }
+            let featured = featured(listed)
+            if !featured.isEmpty { bare { FeaturedCarousel(apps: featured) } }
             let updates = listed.filter { $0.update != nil }.count
             if updates > 0 { bare { UpdatesBanner(count: updates) { filter.show = .updates } } }
-            bare { StoreShelf(title: String(localized: "New"), apps: StoreFilter(sort: .newest).apply(listed)) { filter.sort = .newest } }
+            bare {
+                StoreShelf(title: String(localized: "New"), subtitle: String(localized: "Just added to the store"),
+                           apps: StoreFilter(sort: .newest).apply(listed)) { filter.sort = .newest }
+            }
+            bare {
+                StoreShelf(title: String(localized: "Popular"), subtitle: String(localized: "The most installed"),
+                           apps: StoreFilter(sort: .downloads).apply(listed)) { filter.sort = .downloads }
+            }
+            bare { CategoryTiles(apps: listed) }
             // a shelf per category that has a few apps, the biggest first
             let byCategory = Dictionary(grouping: listed, by: category)
             ForEach(AppCategory.allCases.filter { (byCategory[$0]?.count ?? 0) >= 3 }
                         .sorted { byCategory[$0]!.count > byCategory[$1]!.count }, id: \.self) { c in
-                bare { StoreShelf(title: c.title, apps: StoreFilter().apply(byCategory[c] ?? [])) { filter.category = c } }
+                bare { CategoryShelf(category: c, apps: StoreFilter().apply(byCategory[c] ?? [])) }
+            }
+            bare {
+                StoreShelf(title: String(localized: "Recently Updated"), subtitle: String(localized: "New versions from their authors"),
+                           apps: StoreFilter(sort: .updated).apply(listed)) { filter.sort = .updated }
             }
         } else {
             bare { chips(listed, found) }
@@ -317,14 +334,16 @@ struct StoreHome: View {
 
     private func category(_ app: WatchApp) -> AppCategory? { StoreApps.shared.listing(app.name)?.catalog.category }
 
-    /// One app to lead with: not on the watch yet, with screenshots, among the newest; it changes each day.
-    private func featured(_ listed: [WatchApp]) -> WatchApp? {
-        let pool = StoreFilter(sort: .newest).apply(listed)
+    /// The carousel: up to five apps not on the watch yet that have screenshots, from the newest twelve; the first
+    /// changes each day.
+    private func featured(_ listed: [WatchApp]) -> [WatchApp] {
+        let pool = Array(StoreFilter(sort: .newest).apply(listed)
             .filter { $0.slot == nil && StoreApps.shared.listing($0.name)?.screenshots.isEmpty == false }
-            .prefix(7)
-        guard !pool.isEmpty else { return nil }
+            .prefix(12))
+        guard !pool.isEmpty else { return [] }
         let day = Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0
-        return pool[pool.startIndex + day % pool.count]
+        let start = day % pool.count
+        return Array((pool[start...] + pool[..<start]).prefix(5))
     }
 
     /// All, then the categories the store has apps in, the biggest first; the order doesn't move with a search.
@@ -405,52 +424,240 @@ struct StoreHome: View {
     }
 }
 
-/// The Store's lead: one app large, its screenshot on a watch, as the App Store's Today cards do.
-private struct FeaturedCard: View {
+/// The Store's lead, as the App Store's: pages of one app each that swipe sideways, a line above each saying why,
+/// the app's screenshot on a watch in a card of its category's color, and its row along the bottom.
+private struct FeaturedCarousel: View {
     @Environment(\.zoom) private var zoom
-    let app: WatchApp
+    let apps: [WatchApp]
 
     var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 12) {
+                ForEach(apps) { page($0).containerRelativeFrame(.horizontal) { w, _ in w - 40 } }
+            }
+            .scrollTargetLayout()
+            .padding(.horizontal, 20)
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .padding(.top, 20)
+    }
+
+    private func page(_ app: WatchApp) -> some View {
         let listing = StoreApps.shared.listing(app.name)
         let c = listing?.catalog.category
-        NavigationLink(value: "store:\(app.name)") {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(c.map { String(localized: "New in \($0.title)") } ?? String(localized: "New"))
-                            .font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(c?.color ?? .secondary)
-                        Text(app.title).font(.title.weight(.bold)).lineLimit(2).minimumScaleFactor(0.8)
-                        if let summary = listing?.summary, !summary.isEmpty {
-                            Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        let tint = c?.color ?? .fmcAccent
+        return NavigationLink(value: "store:\(app.name)") {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.map { String(localized: "New in \($0.title)") } ?? String(localized: "New"))
+                        .font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(tint)
+                    Text(app.title).font(.title2).lineLimit(1)
+                    Text(listing?.summary.isEmpty == false ? listing!.summary : (c?.title ?? ""))
+                        .font(.title3).foregroundStyle(.secondary).lineLimit(1)
+                }
+                ZStack(alignment: .bottom) {
+                    LinearGradient(colors: [tint.opacity(0.9), tint.opacity(0.45), .black.opacity(0.85)], startPoint: .topTrailing, endPoint: .bottomLeading)
                     if let shot = listing?.screenshots.first {
-                        WatchFrame(side: 64) {
+                        WatchFrame(side: 92) {
                             AsyncImage(url: shot) { $0.resizable().scaledToFill() } placeholder: { Color.black }
                         }
+                        .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
+                        .frame(maxHeight: .infinity)
+                        .padding(.bottom, 56)
                         .accessibilityHidden(true)
                     }
-                }
-                .padding(20)
-                Divider().padding(.horizontal, 20)
-                HStack(spacing: 12) {
-                    AppIcon(name: app.name, side: 40).zoomSource("store:\(app.name)", in: zoom)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(app.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text(c?.title ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 12) {
+                        AppIcon(name: app.name, side: 44).zoomSource("store:\(app.name)", in: zoom)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(app.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(c?.title ?? "").font(.caption).opacity(0.75).lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
+                        Spacer(minLength: 8)
+                        GetButton(app: app, onMedia: true)
                     }
-                    Spacer(minLength: 8)
-                    GetButton(app: app)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .background(.ultraThinMaterial.opacity(0.9))
+                    .environment(\.colorScheme, .dark)
                 }
-                .padding(.horizontal, 20).padding(.vertical, 12)
+                .aspectRatio(1.55, contentMode: .fit)
+                .clipShape(.rect(cornerRadius: 18, style: .continuous))
             }
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
-            .contentShape(.rect(cornerRadius: 20, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Under the title, as the App Store's: a pill per category that opens its page.
+struct CategoryPills: View {
+    @Environment(\.push) private var push
+    let apps: [WatchApp]
+
+    var body: some View {
+        let sizes = Dictionary(grouping: apps.compactMap { StoreApps.shared.listing($0.name)?.catalog.category }, by: { $0 }).mapValues(\.count)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(AppCategory.allCases.filter { sizes[$0] != nil }.sorted { sizes[$0]! > sizes[$1]! }, id: \.self) { c in
+                    Button { push("category:\(c.rawValue)") } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: c.symbol).font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                                .frame(width: 28, height: 28).background(c.color.gradient, in: .circle)
+                            Text(c.title).font(.body.weight(.medium)).lineLimit(1)
+                        }
+                        .padding(.leading, 6).padding(.trailing, 16).frame(minHeight: 44)
+                        .background(Color(.secondarySystemGroupedBackground), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .padding(.top, 8)
+    }
+}
+
+/// A shelf's title: the name with a chevron that opens everything on it, and a line under it.
+struct ShelfHeader: View {
+    let title: String
+    var subtitle: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(title).font(.title2.weight(.bold)).foregroundStyle(.primary)
+                    Image(systemName: "chevron.right").font(.title3.weight(.bold)).foregroundStyle(.secondary)
+                }
+                if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 20)
-        .padding(.top, 8)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Browse Categories: big tiles in the category's color, two rows that scroll sideways.
+private struct CategoryTiles: View {
+    @Environment(\.push) private var push
+    let apps: [WatchApp]
+
+    var body: some View {
+        let sizes = Dictionary(grouping: apps.compactMap { StoreApps.shared.listing($0.name)?.catalog.category }, by: { $0 }).mapValues(\.count)
+        let shown = AppCategory.allCases.filter { sizes[$0] != nil }.sorted { sizes[$0]! > sizes[$1]! }
+        VStack(alignment: .leading, spacing: 10) {
+            ShelfHeader(title: String(localized: "Browse Categories")) { push("categories") }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHGrid(rows: [GridItem(.fixed(104), spacing: 12), GridItem(.fixed(104), spacing: 12)], spacing: 12) {
+                    ForEach(shown, id: \.self) { c in
+                        Button { push("category:\(c.rawValue)") } label: { CategoryTile(category: c) }
+                            .buttonStyle(.plain)
+                            .containerRelativeFrame(.horizontal) { w, _ in (w - 52) / 2 }
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, 20)
+            }
+            .scrollTargetBehavior(.viewAligned)
+        }
+        .padding(.top, 28)
+    }
+}
+
+struct CategoryTile: View {
+    let category: AppCategory
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            LinearGradient(colors: [category.color.opacity(0.75), category.color], startPoint: .top, endPoint: .bottom)
+            Image(systemName: category.symbol)
+                .font(.system(size: 46, weight: .bold))
+                .foregroundStyle(.white.opacity(0.95))
+                .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+                .rotationEffect(.degrees(-8))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(14)
+            Text(category.title)
+                .font(.headline).foregroundStyle(.white).lineLimit(2)
+                .padding(14)
+        }
+        .frame(height: 104)
+        .clipShape(.rect(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// A category's shelf on the Store: its name opens the category's page.
+private struct CategoryShelf: View {
+    @Environment(\.push) private var push
+    let category: AppCategory
+    let apps: [WatchApp]
+
+    var body: some View {
+        StoreShelf(title: category.title, subtitle: category.blurb, apps: apps) { push("category:\(category.rawValue)") }
+    }
+}
+
+/// A category's page, as the App Store's: its apps not on the watch in a carousel, then every app in it, with the sort.
+struct CategoryView: View {
+    @Environment(Watch.self) private var watch
+    let category: AppCategory
+    @State private var sort = StoreFilter.Sort.downloads
+
+    var body: some View {
+        let apps = WatchApp.store(watch.listedLoader, Permissions.shared)
+            .filter { StoreApps.shared.listing($0.name)?.catalog.category == category }
+        let featured = Array(StoreFilter(sort: .newest).apply(apps)
+            .filter { $0.slot == nil && StoreApps.shared.listing($0.name)?.screenshots.isEmpty == false }.prefix(5))
+        List {
+            Section {
+                if !featured.isEmpty { FeaturedCarousel(apps: featured) }
+                HStack(alignment: .firstTextBaseline) {
+                    Text("\(apps.count) apps").font(.title2.weight(.bold))
+                    Spacer()
+                    Picker("Sort", selection: $sort) {
+                        ForEach(StoreFilter.Sort.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.menu).tint(Color(.secondaryLabel))
+                }
+                .padding(.horizontal, 20).padding(.top, 20)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            Section {
+                ForEach(StoreFilter(sort: sort).apply(apps)) { StoreRow(app: $0) }
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                    .listRowBackground(Color.clear)
+                    .navigationLinkIndicatorVisibility(.hidden)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle(category.title)
+    }
+}
+
+/// Every category as a tile, from Browse Categories.
+struct CategoriesView: View {
+    @Environment(\.push) private var push
+
+    var body: some View {
+        let listed = StoreApps.shared.all.map(\.catalog.category)
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(AppCategory.allCases.filter(listed.contains), id: \.self) { c in
+                    Button { push("category:\(c.rawValue)") } label: { CategoryTile(category: c) }.buttonStyle(.plain)
+                }
+            }
+            .padding(20)
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Categories")
     }
 }
 
@@ -481,6 +688,7 @@ private struct UpdatesBanner: View {
 /// A row of the App Store's shelves: a title, See All, and columns of three apps that page sideways.
 private struct StoreShelf: View {
     let title: String
+    var subtitle: String?
     let apps: [WatchApp]
     let seeAll: () -> Void
 
@@ -489,19 +697,14 @@ private struct StoreShelf: View {
             let shown = Array(apps.prefix(12))
             let columns = stride(from: 0, to: shown.count, by: 3).map { Array(shown[$0..<min($0 + 3, shown.count)]) }
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.title2.weight(.bold))
-                    Spacer()
-                    Button("See All", action: seeAll).font(.body.weight(.medium)).foregroundStyle(.secondary).buttonStyle(.borderless)
-                }
-                .padding(.horizontal, 20)
+                ShelfHeader(title: title, subtitle: subtitle, action: seeAll).padding(.bottom, 6)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 16) {
                         ForEach(columns.indices, id: \.self) { c in
                             VStack(spacing: 0) {
                                 ForEach(columns[c].indices, id: \.self) { r in
                                     StoreRow(app: columns[c][r], compact: true)
-                                    if r < columns[c].count - 1 { Divider().padding(.leading, 60) }
+                                    if r < columns[c].count - 1 { Divider().padding(.leading, 72) }
                                 }
                             }
                             .containerRelativeFrame(.horizontal) { w, _ in w - 64 }
@@ -512,7 +715,7 @@ private struct StoreShelf: View {
                 }
                 .scrollTargetBehavior(.viewAligned)
             }
-            .padding(.top, 16)
+            .padding(.top, 28)
         }
     }
 }
@@ -528,11 +731,11 @@ struct StoreRow: View {
         let listing = StoreApps.shared.listing(app.name)
         NavigationLink(value: "store:\(app.name)") {
             HStack(spacing: 12) {
-                AppIcon(name: app.name, side: 48).zoomSource("store:\(app.name)", in: zoom)
+                AppIcon(name: app.name, side: 60).zoomSource("store:\(app.name)", in: zoom)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(app.title).font(.body.weight(.medium)).lineLimit(1)
+                    Text(app.title).font(.body).lineLimit(1)
                     Text(listing.map { $0.summary.isEmpty ? $0.catalog.category.title : $0.summary } ?? app.detail)
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if app.update != nil || (app.slot == nil && listing?.package != nil) {
@@ -541,7 +744,7 @@ struct StoreRow: View {
                     GetButton(app: app)
                 }
             }
-            .padding(.vertical, compact ? 7 : 10)
+            .padding(.vertical, compact ? 9 : 10)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -603,6 +806,19 @@ extension AppCategory {
         case .productivityUtilities: "wrench.and.screwdriver.fill"
         case .games: "gamecontroller.fill"
         case .watchFaces: "clock.fill"
+        }
+    }
+
+    /// The line under its shelf on the Store.
+    var blurb: String {
+        switch self {
+        case .healthFitness: String(localized: "Move, sleep and heart")
+        case .mediaAudio: String(localized: "Music and sound on your wrist")
+        case .navigationTransit: String(localized: "Maps, directions and transit")
+        case .communicationAssistants: String(localized: "Replies, calls and assistants")
+        case .productivityUtilities: String(localized: "Handy tools for every day")
+        case .games: String(localized: "Quick games for the wrist")
+        case .watchFaces: String(localized: "New faces for the watch")
         }
     }
 
