@@ -37,6 +37,8 @@
 	<string>FMC Companion connects to your watch to install watch faces and to read which apps are on it.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Watch apps you allow show your upcoming events on the watch.</string>
+	<key>NSHomeKitUsageDescription</key>
+	<string>Watch apps you allow show your Home accessories and scenes on the watch and control them.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Watch apps you allow get the weather and your town, rounded to about 10 km. Directions follow your route while a drive is on, also with the phone locked, to show each turn on the watch.</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>

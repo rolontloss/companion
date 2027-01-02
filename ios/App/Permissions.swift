@@ -196,6 +196,8 @@ import WireKit
         case "transcription": String(localized: "to transcribe watch recordings on this phone")
         case "hosted": String(localized: "to send your voice to your speech provider for transcription")
         case "documents": String(localized: "to read and write files in a folder you choose")
+        case "home": String(localized: "to see and control your Home accessories")
+        case "home.secure": String(localized: "to lock, unlock and open your doors, garage doors and windows")
         default: cap.hasPrefix("http:") ? String(localized: "the web: \(String(cap.dropFirst(5)))") : cap
         }
     }

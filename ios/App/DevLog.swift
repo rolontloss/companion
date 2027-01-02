@@ -40,8 +40,9 @@ import UIKit
 
     static let methods: [UInt8: String] = [0x01: "caps", 0x10: "calendar.events", 0x11: "reminders", 0x12: "reminders.complete", 0x13: "reminders.lists", 0x20: "location", 0x30: "weather",
                                            0x40: "http.get", 0x41: "http.request", 0x42: "audio.transcribe", 0x60: "storage.get", 0x61: "storage.put", 0x62: "storage.delete", 0x70: "phone.battery", 0x51: "notify", 0x80: "media.now_playing", 0x81: "media.control", 0x90: "job.set", 0x91: "job.delete", 0x50: "notifications",
-                                           0xA0: "documents.list", 0xA1: "documents.read", 0xA2: "documents.create", 0xA3: "documents.write", 0xA4: "documents.append", 0xA5: "documents.delete"]
-    static let statuses = ["OK", "BAD_REQUEST", "DENIED", "UNAVAILABLE", "ASK", "TOO_LARGE", "CONFLICT", "NOT_FOUND"]
+                                           0xA0: "documents.list", 0xA1: "documents.read", 0xA2: "documents.create", 0xA3: "documents.write", 0xA4: "documents.append", 0xA5: "documents.delete",
+                                           0xB0: "home.rooms", 0xB1: "home.controls", 0xB2: "home.scenes", 0xB3: "home.set", 0xB4: "home.scene"]
+    static let statuses = ["OK", "BAD_REQUEST", "DENIED", "UNAVAILABLE", "ASK", "TOO_LARGE", "CONFLICT", "NOT_FOUND", "OPEN_PHONE", "UNKNOWN"]
 }
 
 struct DeveloperView: View {
