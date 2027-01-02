@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import WireKit
 
 /// The watch as the app knows it: the connection, what the watch can do, its apps and faces, and what needs fixing.
@@ -129,8 +130,10 @@ import WireKit
             RPCListener.shared.update(state)
             // an order the watch refused with Busy, or lost to its firmware's own App Loader, goes now
             Task { await AppOrder.shared.send(self) }
+            if publishes { AccessibilityNotification.Announcement(String(localized: "Watch connected")).post() }
         } catch {
             phase = .failed(error.localizedDescription)
+            if publishes { AccessibilityNotification.Announcement(String(localized: "Couldn't connect to the watch")).post() }
             lastLoader = nil
             listedWatchID = nil
             publish()

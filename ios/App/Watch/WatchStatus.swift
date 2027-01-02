@@ -39,6 +39,8 @@ struct WatchStatus: View {
                 }
                 Spacer(minLength: 0)
             }
+            // one element for VoiceOver: "Connected, App Loader found"
+            .accessibilityElement(children: .combine)
             Button {
                 Task { await watch.refresh() }
             } label: {

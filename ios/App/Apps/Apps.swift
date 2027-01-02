@@ -595,6 +595,7 @@ struct AppsTab: View {
         guard progress[name] == nil, activities[name] == nil else { return false }
         activities[name] = InstallActivity.start(title: title, firmware: false, step: String(localized: "Connecting"))
         let installed = await installNow(name, title: title, slug: slug, watch, page: page, fetch: fetch)
+        AccessibilityNotification.Announcement(installed ? String(localized: "\(title) installed") : String(localized: "\(title) not installed")).post()
         activities.removeValue(forKey: name)?.end(installed, step: installed ? String(localized: "Installed") : String(localized: "Not installed"))
         return installed
     }
