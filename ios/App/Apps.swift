@@ -569,9 +569,16 @@ struct AppsTab: View {
         await install(name, title: name, slug: nil, watch, page: file.page) { file.package }
     }
 
+    /// A package the phone made itself (Ringtone's, with the owner's sound in it): installs as a store package does.
+    /// false when it didn't, with `error` saying why.
+    func installPackage(_ package: Data, name: String, title: String, _ watch: WatchModel) async -> Bool {
+        await install(name, title: title, slug: nil, watch) { package }
+    }
+
+    @discardableResult
     private func install(_ name: String, title: String, slug: String?, _ watch: WatchModel, page: String? = nil,
-                         fetch: () async throws -> Data) async {
-        guard progress[name] == nil else { return }
+                         fetch: () async throws -> Data) async -> Bool {
+        guard progress[name] == nil else { return false }
         progress[name] = 0
         defer { progress[name] = nil }
         let failed = String(localized: "Couldn't install \(title)")
@@ -584,7 +591,7 @@ struct AppsTab: View {
             } else {
                 error = Failure(title: failed, message: String(localized: "Couldn't connect to the watch. Keep it next to the phone, then try again."), retry: retry)
             }
-            return
+            return false
         }
         do {
             let pkg = try await fetch()
@@ -593,22 +600,22 @@ struct AppsTab: View {
             if loader.figos {
                 guard figosApp else {
                     error = Failure(title: failed, message: String(localized: "Your watch runs figOS, which takes figOS apps only. \(title) is an app for the App Loader."))
-                    return
+                    return false
                 }
                 let id = try await FirmwareModel.installFigos(pkg) { p in Task { @MainActor in self.progress[name] = p } }
                 DevLog.shared.log("\(id) installed on figOS")
                 if let slug { Analytics.track("app_installed", ["app": slug]) }
                 await watch.check()
-                return
+                return true
             }
             guard !figosApp else {
                 error = Failure(title: failed, message: String(localized: "\(title) needs the figOS firmware on the watch."))
-                return
+                return false
             }
             // as wp2apps install and the loader: an app for another watch only doesn't go on this one
             guard packageDevices(pkg).contains(watch.device) else {
                 error = Failure(title: failed, message: String(localized: "\(title) is made for another watch model and can't run on this one."))
-                return
+                return false
             }
             try await FirmwareModel.install(pkg, expectedWatch: watchID) { p in Task { @MainActor in self.progress[name] = p } }
             if let header = parseHeader(pkg), header.kind == 0 {
@@ -617,6 +624,7 @@ struct AppsTab: View {
             DevLog.shared.log("\(name) installed")
             if let slug { Analytics.track("app_installed", ["app": slug]) }
             await watch.check()
+            return true
         } catch InstallError.busy {
             error = Failure(title: failed, message: String(localized: "\(title) or the Apps menu is open on the watch. Go back to the watch face, then try again."), retry: retry)
         } catch InstallError.noFreeSlot(let slots) {
@@ -633,6 +641,7 @@ struct AppsTab: View {
         } catch {
             self.error = Failure(title: failed, message: error.localizedDescription, retry: retry)
         }
+        return false
     }
 }
 
