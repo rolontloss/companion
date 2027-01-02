@@ -68,7 +68,7 @@ fun packageDevices(d: ByteArray): List<String> {
     return listOf(1 to "watch_pro_2", 2 to "watch_3_pro").filter { bits == 0 || bits and it.first != 0 }.map { it.second }
 }
 
-private fun check(r: ByteArray): ByteArray {
+internal fun check(r: ByteArray): ByteArray {
     if (r.isEmpty()) throw InstallError.Refused(0xFF)
     if (r.u8(0) == Status.BUSY.code) throw InstallError.Busy
     if (r.u8(0) != Status.OK.code) throw InstallError.Refused(r.u8(0))
@@ -112,15 +112,20 @@ suspend fun install(s: Requester, pkg: ByteArray, progress: (Double) -> Unit): I
             ?: (0 until slots).firstOrNull { it !in used }
             ?: throw InstallError.NoFreeSlot(slots)
     }
+    send(s, file, slot, info.model, progress)
+    return slot
+}
+
+/** BEGIN, DATA… and END of one file into [slot]: an app package, or another file the stub keeps in a slot of its own. */
+internal suspend fun send(s: Requester, file: ByteArray, slot: Int, model: Int, progress: (Double) -> Unit) {
     check(s.call(Cmd.BEGIN, buf { u8(slot); le32(file.size.toLong()); le32(crc32(file)) }))
     for (off in file.indices step DATA_MAX) {
         val end = minOf(off + DATA_MAX, file.size)
-        val r = check(s.call(if (info.model == MODEL_WP3) Cmd.DATA_WP3 else Cmd.DATA, buf { le32(off.toLong()); add(file.copyOfRange(off, end)) }))
+        val r = check(s.call(if (model == MODEL_WP3) Cmd.DATA_WP3 else Cmd.DATA, buf { le32(off.toLong()); add(file.copyOfRange(off, end)) }))
         if (r.size != 4 || r.le32(0) != end.toLong()) throw InstallError.Refused(0xFE)
         progress(end.toDouble() / file.size)
     }
     check(s.call(Cmd.END, bytes(0)))
-    return slot
 }
 
 /** Removes the app in [slot] with its data (stub DELETE). [InstallError.Busy] while that app runs on the watch. */

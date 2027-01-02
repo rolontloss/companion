@@ -163,6 +163,12 @@ public func install(_ s: Requester, package: Data, progress: @Sendable (Double) 
             ?? (0..<slots).first(where: { used[$0] == nil }) else { throw InstallError.noFreeSlot(slots: slots) }
         slot = free
     }
+    try await send(s, file, slot: slot, model: info.model, progress: progress)
+    return slot
+}
+
+/// BEGIN, DATA… and END of one file into `slot`: an app package, or another file the stub keeps in a slot of its own.
+func send(_ s: Requester, _ file: Data, slot: Int, model: UInt8, progress: @Sendable (Double) -> Void) async throws {
     var begin = Data([UInt8(slot)])
     begin.le(UInt32(file.count))
     begin.le(crc32(file))
@@ -172,12 +178,11 @@ public func install(_ s: Requester, package: Data, progress: @Sendable (Double) 
         d.le(UInt32(off))
         let end = min(off + dataMax, file.count)
         d += file[file.startIndex + off..<file.startIndex + end]
-        let r = try check(try await s.call(info.model == modelWp3 ? Cmd.dataWp3 : Cmd.data, d))
+        let r = try check(try await s.call(model == modelWp3 ? Cmd.dataWp3 : Cmd.data, d))
         guard r.count == 4, r.le(UInt32.self, at: 0) == UInt32(end) else { throw InstallError.refused(0xFE) }
         progress(Double(end) / Double(file.count))
     }
     _ = try check(try await s.call(Cmd.end, Data([0])))
-    return slot
 }
 
 /// Removes the app in `slot` with its data (stub DELETE). `busy` while that app runs on the watch.
