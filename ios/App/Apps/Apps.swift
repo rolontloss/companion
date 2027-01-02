@@ -303,6 +303,10 @@ func versionText(_ v: UInt32) -> String { v >= 1024 ? "\(v >> 20).\(v >> 10 & 10
     /// By name, for the All segment.
     private(set) var all: [Listing] = []
     private(set) var loaded = false
+    /// When the store shown was fetched; older than this launch when it came from the saved copy.
+    private(set) var fetched: Date?
+    /// The last refresh failed: the store shown is the saved copy.
+    private(set) var offline = false
 
     /// Package → its settings page's HTML, for the ones that have one.
     private(set) var settingsPages: [String: String] = [:]
@@ -316,8 +320,13 @@ func versionText(_ v: UInt32) -> String { v >= 1024 ? "\(v >> 20).\(v >> 10 & 10
     private let defaults: UserDefaults
     private var pagesKey = ""
 
-    init(defaults: UserDefaults = .standard) {
+    /// The last store read, so the Store opens at once and offline; nil keeps nothing (tests).
+    private let saved: URL?
+
+    init(defaults: UserDefaults = .standard,
+         saved: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appending(path: "store.json")) {
         self.defaults = defaults
+        self.saved = saved
         selectWatch(defaults.string(forKey: "watch"))
     }
 
@@ -391,8 +400,52 @@ func versionText(_ v: UInt32) -> String { v >= 1024 ? "\(v >> 20).\(v >> 10 & 10
     func latest(_ package: String) -> PackageHeader? { listing(package).flatMap { headers[$0.slug] } }
 
     /// The store's apps, once; `force` (pull to refresh) reads them again.
+    /// What's saved between launches: the store's own reply and each package's first 64 bytes.
+    private struct Saved: Codable { var records: Data, headers: [String: Data], fetched: Date }
+
     func load(force: Bool = false) async {
         guard force || !loaded else { return }
+        // the saved store first, so nothing waits on the network; the fresh one replaces it below
+        if !loaded, let saved, let data = try? Data(contentsOf: saved), let copy = try? JSONDecoder().decode(Saved.self, from: data),
+           show(copy.records) {
+            headers = copy.headers.compactMapValues(parseHeader)
+            fetched = copy.fetched
+        }
+        var url = Account.base.appending(path: "api/collections/apps/records")
+        url.append(queryItems: [.init(name: "filter", value: "published = true"), .init(name: "perPage", value: "200"),
+                                .init(name: "fields", value: "id,collectionId,slug,name,icon,package,summary,description,author,version,abi,source,updated,created,device,downloads,screenshots")])
+        // past URLCache: an app hidden or shown in the store shows here on the next refresh
+        guard let (data, _) = try? await URLSession.shared.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)),
+              show(data) else {
+            offline = loaded
+            return
+        }
+        offline = false
+        // ponytail: one 64-byte request per store app, a few dozen at most; a field with the header's u32 on the
+        // store record would make this one request
+        let raw = await withTaskGroup(of: (String, Data)?.self) { group in
+            for l in all {
+                guard let url = l.package else { continue }
+                group.addTask {
+                    var req = URLRequest(url: url)
+                    req.setValue("bytes=0-63", forHTTPHeaderField: "Range")
+                    guard let (data, _) = try? await URLSession.shared.data(for: req), parseHeader(data) != nil else { return nil }
+                    return (l.slug, data.prefix(64))
+                }
+            }
+            var out: [String: Data] = [:]
+            for await case let (slug, h)? in group { out[slug] = h }
+            return out
+        }
+        headers = raw.compactMapValues(parseHeader)
+        fetched = .now
+        if let saved, let copy = try? JSONEncoder().encode(Saved(records: data, headers: raw, fetched: .now)) {
+            try? copy.write(to: saved, options: .atomic)
+        }
+    }
+
+    /// The listings in one reply of the store; false when it isn't one.
+    private func show(_ data: Data) -> Bool {
         struct Page: Decodable { var items: [Record] }
         struct Record: Decodable {
             var id, collectionId, slug, name, icon: String
@@ -400,13 +453,7 @@ func versionText(_ v: UInt32) -> String { v >= 1024 ? "\(v >> 20).\(v >> 10 & 10
             var downloads: Int?
             var screenshots: [String]?
         }
-        var url = Account.base.appending(path: "api/collections/apps/records")
-        url.append(queryItems: [.init(name: "filter", value: "published = true"), .init(name: "perPage", value: "200"),
-                                .init(name: "fields", value: "id,collectionId,slug,name,icon,package,summary,description,author,version,abi,source,updated,created,device,downloads,screenshots")])
-        // past URLCache: an app hidden or shown in the store shows here on the next refresh
-        guard let (data, _) = try? await URLSession.shared.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)),
-              let page = try? JSONDecoder().decode(Page.self, from: data) else { return }
-        loaded = true
+        guard let page = try? JSONDecoder().decode(Page.self, from: data) else { return false }
         var all: [Listing] = []
         for r in page.items {
             // ponytail: SVG icons have no image decoder here, those apps keep the letter tile
@@ -423,22 +470,8 @@ func versionText(_ v: UInt32) -> String { v >= 1024 ? "\(v >> 20).\(v >> 10 & 10
         }
         all.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         (byKey, self.all) = (Self.index(all), all)
-        // ponytail: one 64-byte request per store app, a few dozen at most; a field with the header's u32 on the
-        // store record would make this one request
-        headers = await withTaskGroup(of: (String, PackageHeader)?.self) { group in
-            for l in all {
-                guard let url = l.package else { continue }
-                group.addTask {
-                    var req = URLRequest(url: url)
-                    req.setValue("bytes=0-63", forHTTPHeaderField: "Range")
-                    guard let (data, _) = try? await URLSession.shared.data(for: req), let h = parseHeader(data) else { return nil }
-                    return (l.slug, h)
-                }
-            }
-            var out: [String: PackageHeader] = [:]
-            for await case let (slug, h)? in group { out[slug] = h }
-            return out
-        }
+        loaded = true
+        return true
     }
 }
 
@@ -473,6 +506,8 @@ struct AppIcon: View {
 /// The Apps tab: the list, and an app's page over it.
 struct AppsTab: View {
     @Environment(Router.self) private var router
+    /// An app's page grows out of the icon that was tapped (iOS 18 and later).
+    @Namespace private var zoom
     /// The Faces tab of a watch with figOS: its faces are apps, with the same pages.
     var faces = false
 
@@ -486,8 +521,9 @@ struct AppsTab: View {
                     // "headers:<name>|<host>": the headers its requests to that host carry
                     // "hostedkey:<name>": speech settings for audio.transcribe
                     if value == "firmware" { FirmwareView() }
+                    else if value == "installed" { InstalledView() }
                     else if value == "directions" { DirectionsView() }
-                    else if value.hasPrefix("store:") { AppView(name: String(value.dropFirst(6)), store: true) }
+                    else if value.hasPrefix("store:") { AppView(name: String(value.dropFirst(6)), store: true).zoomed(from: value, in: zoom) }
                     else if value.hasPrefix("hostedkey:") { SpeechSettingsView(package: String(value.dropFirst("hostedkey:".count))) }
                     else if value.hasPrefix("headers:") {
                         let p = value.dropFirst(8).split(separator: "|", maxSplits: 1).map(String.init)
@@ -501,9 +537,10 @@ struct AppsTab: View {
                             .ignoresSafeArea(.container, edges: .bottom)
                             .navigationTitle("Settings")
                             .navigationBarTitleDisplayMode(.inline)
-                    } else { AppView(name: value) }
+                    } else { AppView(name: value).zoomed(from: value, in: zoom) }
                 }
         }
+        .environment(\.zoom, zoom)
         .environment(\.push) { value in
             if faces { router.facesPath.append(value) } else { router.appsPath.append(value) }
         }
@@ -702,6 +739,7 @@ extension AppUpdates {
 /// The App Store's button: Get, Update or Installed, and the progress while it installs.
 struct GetButton: View {
     @Environment(Watch.self) private var watch
+    @Environment(\.push) private var push
     let app: WatchApp
     var large = false
 
@@ -711,8 +749,11 @@ struct GetButton: View {
         if let p = AppUpdates.shared.progress[app.name] ?? (AppUpdates.shared.queued.contains(app.name) ? 0 : nil) {
             ProgressRing(value: p).frame(width: 28, height: 28).frame(width: width)
         } else if app.slot != nil, app.update == nil {
-            Text("Installed").font(large ? .subheadline.weight(.semibold) : .footnote.weight(.semibold))
-                .foregroundStyle(.secondary).frame(minWidth: width)
+            // as the App Store: what you have opens, here to its page on the watch
+            Button { push(app.name) } label: {
+                Text("Open").fontWeight(.bold).frame(minWidth: width - 24)
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(large ? .regular : .small)
         } else {
             Button { Task { await AppUpdates.shared.update(app.name, watch) } } label: {
                 Text(app.slot == nil ? "Get" : "Update").fontWeight(.bold).frame(minWidth: width - 24)
@@ -724,105 +765,44 @@ struct GetButton: View {
     }
 }
 
-struct AppsView: View {
+/// The apps on the watch, from the Store's On Your Watch shelf: order, delete, updates, requests, install from a file.
+struct InstalledView: View {
     @Environment(Watch.self) private var watch
     @Environment(\.push) private var push
     private var perms = Permissions.shared
-    @State private var showAll = AppsDemo.store
     @State private var editMode = EditMode.inactive
     @State private var picking = false
     @State private var previewing = false
     @State private var preview: String?
     @State private var query = ""
-    @State private var filter = StoreFilter()
     /// the app a swipe asked to delete, till the dialog answers
     @State private var deleting: AppRemoval?
-    @State private var topOriginY: CGFloat?
-    @State private var showBackToTop = false
 
     var body: some View {
         // Installed is the watch's list: nothing until it is read, not the apps that only asked for something
         let loader = watch.listedLoader
-        let all = showAll ? WatchApp.store(loader, perms) : loader == nil ? [] : WatchApp.all(loader, perms).filter { $0.slot != nil }
+        let all = loader == nil ? [] : WatchApp.all(loader, perms).filter { $0.slot != nil }
         let apps = all.filter { $0.matches(query) }
         // first load: placeholder rows; a refresh keeps the rows it has
-        let loading = all.isEmpty && (showAll ? !StoreApps.shared.loaded : watch.isChecking)
-        // the Store goes edge to edge: an inset grouped List clips its rows to the inset
-        let storefront = showAll && !loading
-        GeometryReader { outer in
-            ScrollViewReader { proxy in
-                List {
-                    Section {
-                        Picker("Show", selection: $showAll) {
-                            Text("Installed").tag(false)
-                            Text("Store").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal, storefront ? 20 : 0)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .background {
-                            GeometryReader { geo in
-                                let minY = geo.frame(in: .named("appsList")).minY
-                                Color.clear
-                                    .onAppear { if topOriginY == nil { topOriginY = minY } }
-                                    .onChange(of: minY) { _, newY in
-                                        if topOriginY == nil { topOriginY = newY }
-                                        if let origin = topOriginY {
-                                            showBackToTop = (origin - newY) > outer.size.height * 0.5
-                                        }
-                                    }
-                            }
-                        }
-                    }
-                    .id("top")
-                    if loading {
-                        placeholders
-                    } else if showAll {
-                        if !all.isEmpty { StoreHome(apps: all, query: query, filter: $filter) }
-                    } else {
-                        if query.isEmpty, !editMode.isEditing { hero(loader, all) }
-                        if !editMode.isEditing { requests }
-                        installed(apps, every: all)
-                    }
-                }
-                .coordinateSpace(name: "appsList")
-                .contentMargins(.horizontal, storefront ? 0 : nil, for: .scrollContent)
-                .listSectionSpacing(storefront ? .custom(0) : .default)
-                .overlay {
-                    if showAll, all.isEmpty, !loading {
-                        ContentUnavailableView("No apps", systemImage: "square.grid.2x2", description: Text("Couldn't load the FMC store."))
-                    } else if !showAll, !query.isEmpty, apps.isEmpty, !loading {
-                        ContentUnavailableView.search(text: query)
-                    }
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if showAll, showBackToTop {
-                        Button {
-                            withAnimation { proxy.scrollTo("top", anchor: .top) }
-                        } label: {
-                            Image(systemName: "arrow.up")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(Color.fmcAccent)
-                                .frame(width: 53, height: 53)
-                                .background(Color(.systemGray5), in: .circle)
-                                .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
-                        }
-                        .accessibilityLabel("Back to top")
-                        .padding(.trailing, 20)
-                        .padding(.bottom, 16)
-                        .transition(.scale.combined(with: .opacity))
-                    }
-                }
-                .animation(.easeInOut(duration: 0.2), value: showBackToTop)
+        let loading = all.isEmpty && watch.isChecking
+        List {
+            if loading {
+                placeholders
+            } else {
+                if query.isEmpty, !editMode.isEditing { hero(loader, all) }
+                if !editMode.isEditing { requests }
+                installed(apps, every: all)
             }
         }
-        .navigationTitle("Apps")
-        // always in sight: iOS hides it above the list until a pull
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: showAll ? Text("Search the Store") : Text("Search"))
+        .overlay {
+            if !query.isEmpty, apps.isEmpty, !loading { ContentUnavailableView.search(text: query) }
+        }
+        .navigationTitle("On Your Watch")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: Text("Search"))
         .toolbar {
             // a .wp2app from Files, for app developers: no store, no computer link to the watch
-            if !showAll, !editMode.isEditing {
+            if !editMode.isEditing {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     if let file = AppUpdates.shared.fromFile {
                         ProgressRing(value: AppUpdates.shared.progress[file]).frame(width: 24, height: 24)
@@ -852,7 +832,7 @@ struct AppsView: View {
                 }
             }
             // the order rides in the App Loader, which figOS doesn't have
-            if !showAll, all.count > 1, loader?.figos != true { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+            if all.count > 1, loader?.figos != true { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
             guard case .success(let url) = result else { return }
@@ -879,10 +859,6 @@ struct AppsView: View {
             }
         } message: { _ in Text("Its data on the watch goes too.") }
         .environment(\.editMode, $editMode)
-        .onChange(of: showAll) {
-            editMode = .inactive
-            if !showAll { showBackToTop = false }
-        }
         .onChange(of: editMode.isEditing) { _, editing in
             if !editing { Task { await AppOrder.shared.send(watch) } }
         }
@@ -1774,7 +1750,6 @@ enum AppsDemo {
         return nil
         #endif
     }()
-    static var store: Bool { state == "store" }
 
     #if DEBUG
     @MainActor static func start(_ watch: Watch) {

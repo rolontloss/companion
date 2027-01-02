@@ -119,7 +119,7 @@ private struct OnWatchSection: View {
             Section("On the watch") {
                 Button {
                     router.tab = .apps
-                    router.appsPath = []
+                    router.appsPath = ["installed"]
                 } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(symbol: "square.grid.3x3.fill", color: .fmcAccent)

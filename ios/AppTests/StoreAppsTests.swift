@@ -22,10 +22,10 @@ struct StoreAppsTests {
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set("first", forKey: "watch")
     let h = PackageHeader(kind: 0, name: "timer", version: 1, crc: 10)
-    let store = StoreApps(defaults: defaults)
+    let store = StoreApps(defaults: defaults, saved: nil)
     store.savePage("page", for: h.name, header: h)
     #expect(store.storePageNames([h.name]).isEmpty)
-    let reopened = StoreApps(defaults: defaults)
+    let reopened = StoreApps(defaults: defaults, saved: nil)
     #expect(reopened.page(h.name) == "page")
     reopened.selectWatch("second")
     #expect(reopened.page(h.name) == nil)
@@ -44,7 +44,7 @@ struct StoreAppsTests {
     for installed in [[PackageHeader(kind: 0, name: h.name, version: 1, crc: 11)], []] {
         reopened.savePage("page", for: h.name, header: h)
         reopened.reconcilePages(installed)
-        #expect(StoreApps(defaults: defaults).page(h.name) == nil)
+        #expect(StoreApps(defaults: defaults, saved: nil).page(h.name) == nil)
     }
 }
 

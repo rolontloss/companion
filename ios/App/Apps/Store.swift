@@ -1,14 +1,266 @@
 import SwiftUI
 import WireKit
 
-// The Store segment of the Apps tab: every app in one list, narrowed in place by the category chips, the search and the
-// sort menu; before any of that, updates and what's new on top. Categories and companion kinds are the Apps shelf's on
-// fmc.tools (WireKit AppCatalog, docs/apps.md).
+// The Apps tab is the Store, as the App Store and the Watch app lay it out: the watch's own apps on a shelf at the top,
+// then a featured app, updates, what's new and a shelf per category, then every app. A search, a category or the menu
+// narrow it to one list in place. Categories and companion kinds are the Apps shelf's on fmc.tools (WireKit AppCatalog,
+// docs/apps.md).
 
 extension EnvironmentValues {
     /// Opens a page of the Apps tab's stack. A NavigationLink in a List row gets the row's chevron and takes the
     /// whole row's tap: a button inside a row pushes instead.
     @Entry var push: (String) -> Void = { _ in }
+    /// The Apps tab's namespace for the zoom from an icon into its page.
+    @Entry var zoom: Namespace.ID? = nil
+}
+
+extension View {
+    /// The page zooms out of the view marked `zoomSource(id)`; a plain push before iOS 18.
+    @ViewBuilder func zoomed(from id: String, in namespace: Namespace.ID?) -> some View {
+        if #available(iOS 18, *), let namespace { navigationTransition(.zoom(sourceID: id, in: namespace)) } else { self }
+    }
+
+    @ViewBuilder func zoomSource(_ id: String, in namespace: Namespace.ID?) -> some View {
+        if #available(iOS 18, *), let namespace { matchedTransitionSource(id: id, in: namespace) } else { self }
+    }
+}
+
+/// The Apps tab's first page: the Store, with the watch's apps on top.
+struct AppsView: View {
+    @Environment(Watch.self) private var watch
+    private var perms = Permissions.shared
+    @State private var query = ""
+    @State private var filter = StoreFilter()
+    @State private var topOriginY: CGFloat?
+    @State private var showBackToTop = false
+
+    var body: some View {
+        let store = StoreApps.shared
+        let all = WatchApp.store(watch.listedLoader, perms)
+        let loading = all.isEmpty && !store.loaded
+        let browsing = query.isEmpty && filter == StoreFilter()
+        GeometryReader { outer in
+            ScrollViewReader { proxy in
+                List {
+                    Section {
+                        if browsing { OnYourWatch(store: all) } else { Color.clear.frame(height: 1) }
+                    }
+                    .id("top")
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .background {
+                        GeometryReader { geo in
+                            let minY = geo.frame(in: .named("store")).minY
+                            Color.clear
+                                .onAppear { if topOriginY == nil { topOriginY = minY } }
+                                .onChange(of: minY) { _, newY in
+                                    if topOriginY == nil { topOriginY = newY }
+                                    if let origin = topOriginY { showBackToTop = (origin - newY) > outer.size.height }
+                                }
+                        }
+                    }
+                    if store.offline, let fetched = store.fetched {
+                        Section {
+                            Label("Offline. The Store as of \(fetched, format: .relative(presentation: .named)).", systemImage: "wifi.slash")
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .padding(.horizontal, 20).padding(.vertical, 6)
+                        }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
+                    if loading {
+                        placeholders
+                    } else if !all.isEmpty {
+                        StoreHome(apps: all, query: query, filter: $filter)
+                    }
+                }
+                .listStyle(.plain)
+                .coordinateSpace(name: "store")
+                .scrollContentBackground(.hidden)
+                .background(Color(.systemGroupedBackground))
+                .overlay {
+                    if all.isEmpty, !loading {
+                        ContentUnavailableView {
+                            Label("Couldn't load the Store", systemImage: "wifi.slash")
+                        } description: {
+                            Text("Check the connection, then try again.")
+                        } actions: {
+                            Button("Try Again") { Task { await store.load(force: true) } }
+                        }
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if showBackToTop {
+                        Button {
+                            withAnimation { proxy.scrollTo("top", anchor: .top) }
+                        } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(Color.fmcAccent)
+                                .frame(width: 53, height: 53)
+                                .background(.regularMaterial, in: .circle)
+                                .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+                        }
+                        .accessibilityLabel("Back to top")
+                        .padding(.trailing, 20)
+                        .padding(.bottom, 16)
+                        .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .animation(.easeInOut(duration: 0.2), value: showBackToTop)
+                .animation(.snappy, value: browsing)
+            }
+        }
+        .navigationTitle("Apps")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Apps and categories"))
+        .task { await StoreApps.shared.load() }
+        // the watch's apps fill the top shelf: read them here too, not only from Connect on the Watch tab
+        .task { if watch.phase == .idle { await watch.refresh() } }
+        .refreshable {
+            async let store: () = StoreApps.shared.load(force: true)
+            await watch.refresh()
+            await store
+        }
+    }
+
+    /// The shelves' shape while the store loads the first time.
+    private var placeholders: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 14) {
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.secondarySystemGroupedBackground)).frame(height: 200)
+                ForEach(0..<5, id: \.self) { _ in
+                    HStack(spacing: 12) {
+                        Circle().fill(Color(.systemGray5)).frame(width: 48, height: 48)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: "Placeholder name")
+                            Text(verbatim: "A summary of the app").font(.footnote)
+                        }
+                    }
+                    .redacted(reason: .placeholder)
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 16)
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+}
+
+/// The top of the Store: the watch's apps, in the watch's order, with what needs doing about them. See All opens the
+/// full list (order, delete, requests); a new install shows up here with its ring while it sends.
+struct OnYourWatch: View {
+    @Environment(Watch.self) private var watch
+    @Environment(\.push) private var push
+    @Environment(\.zoom) private var zoom
+    /// The store's apps, for the ones being installed that aren't on the watch yet.
+    let store: [WatchApp]
+    private var perms = Permissions.shared
+
+    init(store: [WatchApp]) { self.store = store }
+
+    var body: some View {
+        let loader = watch.listedLoader
+        let on = loader == nil ? [] : AppOrder.shared.sorted(WatchApp.all(loader, perms).filter { $0.slot != nil })
+        let arriving = store.filter { $0.slot == nil && AppUpdates.shared.progress[$0.name] != nil }
+        let apps = on + arriving
+        let updates = on.filter { $0.update != nil }
+        let asks = perms.asks(watch).count
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("On Your Watch").font(.title2.weight(.bold))
+                    Text(subtitle(loader, on)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if loader != nil {
+                    Button("See All") { push("installed") }
+                        .font(.body.weight(.medium)).foregroundStyle(.secondary).buttonStyle(.borderless)
+                } else if case .checked(nil) = watch.phase {
+                    Button("Firmware") { push("firmware") }
+                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small).fontWeight(.bold)
+                } else {
+                    Button { Task { await watch.refresh() } } label: {
+                        if watch.isChecking { ProgressView() } else { Text("Connect").fontWeight(.bold) }
+                    }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
+                    .disabled(watch.isChecking)
+                }
+            }
+            .padding(.horizontal, 20)
+            if !apps.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(apps) { app in
+                            Button { push(app.slot == nil ? "store:\(app.name)" : app.name) } label: { tile(app) }
+                                .buttonStyle(.plain)
+                                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+                .animation(.snappy, value: apps.map(\.name))
+            }
+            if !updates.isEmpty || asks > 0 {
+                HStack(spacing: 10) {
+                    if !updates.isEmpty {
+                        Button {
+                            Task { await AppUpdates.shared.updateAll(updates.map(\.name), watch) }
+                        } label: {
+                            Label(updates.count == 1 ? String(localized: "Update 1 App") : String(localized: "Update \(updates.count) Apps"),
+                                  systemImage: "arrow.down.circle.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!AppUpdates.shared.queued.isEmpty || !AppUpdates.shared.progress.isEmpty)
+                    }
+                    if asks > 0 {
+                        Button { push("installed") } label: {
+                            Label(asks == 1 ? String(localized: "1 Request") : String(localized: "\(asks) Requests"), systemImage: "hand.raised.fill")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .buttonBorderShape(.capsule).controlSize(.small).fontWeight(.semibold)
+                .padding(.horizontal, 20)
+            }
+        }
+        .padding(.vertical, 16)
+        // a new app landing on the watch
+        .sensoryFeedback(trigger: on.count) { old, new in new > old ? .success : nil }
+    }
+
+    private func tile(_ app: WatchApp) -> some View {
+        let progress = AppUpdates.shared.progress[app.name] ?? (AppUpdates.shared.queued.contains(app.name) ? 0 : nil)
+        return VStack(spacing: 6) {
+            AppIcon(name: app.name, side: 60)
+                .opacity(progress == nil ? 1 : 0.45)
+                .overlay { if let progress { ProgressRing(value: progress, lineWidth: 4).frame(width: 34, height: 34) } }
+                .overlay(alignment: .topTrailing) {
+                    if progress == nil, app.update != nil {
+                        Image(systemName: "arrow.down.circle.fill").font(.body).foregroundStyle(Color.fmcOnAccent, Color.fmcAccent)
+                            .background(Circle().fill(Color(.systemGroupedBackground)).padding(-2))
+                    } else if perms.pendingCount(app.name) > 0 {
+                        CountBadge(count: perms.pendingCount(app.name))
+                    }
+                }
+                .zoomSource(app.slot == nil ? "store:\(app.name)" : app.name, in: zoom)
+            Text(app.title).font(.caption).lineLimit(1).frame(width: 68)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(progress != nil ? Text("Installing") : app.update != nil ? Text("Update available") : Text(""))
+    }
+
+    private func subtitle(_ loader: LoaderState?, _ apps: [WatchApp]) -> String {
+        if watch.isChecking, loader == nil { return String(localized: "Connecting") }
+        if case .checked(nil) = watch.phase { return String(localized: "Apps need the patched firmware") }
+        guard let loader else { return String(localized: "Connect to see your apps") }
+        if loader.figos { return String(localized: "\(apps.count) figOS apps") }
+        if apps.isEmpty { return String(localized: "No apps yet. \(loader.slots) slots free") }
+        let free = loader.slots - loader.apps.count
+        return free == 0 ? String(localized: "\(apps.count) apps, no slots free") : String(localized: "\(apps.count) apps, \(free) slots free")
+    }
 }
 
 /// Rows of the tab's List with no background, so the tab keeps one List (search, refresh, the picker).
@@ -23,11 +275,20 @@ struct StoreHome: View {
         // the chips count what the search and the menu leave, so they say where the matches are
         let found = { var f = filter; f.category = nil; return f.apply(listed, query: query) }()
         let shown = filter.category == nil ? found : found.filter { category($0) == filter.category }
-        bare { chips(listed, found) }
-        if filter == StoreFilter(), query.isEmpty {
+        let browsing = filter == StoreFilter() && query.isEmpty
+        if browsing {
+            if let featured = featured(listed) { bare { FeaturedCard(app: featured) } }
             let updates = listed.filter { $0.update != nil }.count
             if updates > 0 { bare { UpdatesBanner(count: updates) { filter.show = .updates } } }
             bare { StoreShelf(title: String(localized: "New"), apps: StoreFilter(sort: .newest).apply(listed)) { filter.sort = .newest } }
+            // a shelf per category that has a few apps, the biggest first
+            let byCategory = Dictionary(grouping: listed, by: category)
+            ForEach(AppCategory.allCases.filter { (byCategory[$0]?.count ?? 0) >= 3 }
+                        .sorted { byCategory[$0]!.count > byCategory[$1]!.count }, id: \.self) { c in
+                bare { StoreShelf(title: c.title, apps: StoreFilter().apply(byCategory[c] ?? [])) { filter.category = c } }
+            }
+        } else {
+            bare { chips(listed, found) }
         }
         bare { header }
         if shown.isEmpty {
@@ -55,6 +316,16 @@ struct StoreHome: View {
     }
 
     private func category(_ app: WatchApp) -> AppCategory? { StoreApps.shared.listing(app.name)?.catalog.category }
+
+    /// One app to lead with: not on the watch yet, with screenshots, among the newest; it changes each day.
+    private func featured(_ listed: [WatchApp]) -> WatchApp? {
+        let pool = StoreFilter(sort: .newest).apply(listed)
+            .filter { $0.slot == nil && StoreApps.shared.listing($0.name)?.screenshots.isEmpty == false }
+            .prefix(7)
+        guard !pool.isEmpty else { return nil }
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0
+        return pool[pool.startIndex + day % pool.count]
+    }
 
     /// All, then the categories the store has apps in, the biggest first; the order doesn't move with a search.
     private func chips(_ listed: [WatchApp], _ found: [WatchApp]) -> some View {
@@ -134,6 +405,55 @@ struct StoreHome: View {
     }
 }
 
+/// The Store's lead: one app large, its screenshot on a watch, as the App Store's Today cards do.
+private struct FeaturedCard: View {
+    @Environment(\.zoom) private var zoom
+    let app: WatchApp
+
+    var body: some View {
+        let listing = StoreApps.shared.listing(app.name)
+        let c = listing?.catalog.category
+        NavigationLink(value: "store:\(app.name)") {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(c.map { String(localized: "New in \($0.title)") } ?? String(localized: "New"))
+                            .font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(c?.color ?? .secondary)
+                        Text(app.title).font(.title.weight(.bold)).lineLimit(2).minimumScaleFactor(0.8)
+                        if let summary = listing?.summary, !summary.isEmpty {
+                            Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let shot = listing?.screenshots.first {
+                        WatchFrame(side: 64) {
+                            AsyncImage(url: shot) { $0.resizable().scaledToFill() } placeholder: { Color.black }
+                        }
+                        .accessibilityHidden(true)
+                    }
+                }
+                .padding(20)
+                Divider().padding(.horizontal, 20)
+                HStack(spacing: 12) {
+                    AppIcon(name: app.name, side: 40).zoomSource("store:\(app.name)", in: zoom)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(app.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(c?.title ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    GetButton(app: app)
+                }
+                .padding(.horizontal, 20).padding(.vertical, 12)
+            }
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
+            .contentShape(.rect(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+    }
+}
+
 /// Updates for the apps on the watch, above everything: they matter more than anything new.
 private struct UpdatesBanner: View {
     let count: Int
@@ -199,6 +519,7 @@ private struct StoreShelf: View {
 
 /// One app in a shelf or a list: icon, name, summary, Get. Its page on a tap.
 struct StoreRow: View {
+    @Environment(\.zoom) private var zoom
     let app: WatchApp
     /// In a shelf: tighter rows.
     var compact = false
@@ -207,7 +528,7 @@ struct StoreRow: View {
         let listing = StoreApps.shared.listing(app.name)
         NavigationLink(value: "store:\(app.name)") {
             HStack(spacing: 12) {
-                AppIcon(name: app.name, side: 48)
+                AppIcon(name: app.name, side: 48).zoomSource("store:\(app.name)", in: zoom)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(app.title).font(.body.weight(.medium)).lineLimit(1)
                     Text(listing.map { $0.summary.isEmpty ? $0.catalog.category.title : $0.summary } ?? app.detail)
@@ -217,7 +538,7 @@ struct StoreRow: View {
                 if app.update != nil || (app.slot == nil && listing?.package != nil) {
                     GetButton(app: app)
                 } else if app.slot != nil {
-                    Text("Installed").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    GetButton(app: app)
                 }
             }
             .padding(.vertical, compact ? 7 : 10)

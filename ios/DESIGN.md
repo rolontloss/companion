@@ -29,6 +29,10 @@ work around the rule; the screen doesn't change to suit it.
    with (`SettingsPages/` in the bundle, filled at build time) and asks GitHub only for that same commit, never a
    moving branch. A release build reads fmctools/apps main, as before.
 5. **Tabs by what you do:** Watch, Apps, Faces, Settings. Directions lives on the Vela Nav app's page.
+   Apps is the Store, laid out as the App Store and the Watch app do: the watch's own apps on an On Your Watch shelf
+   at the top (See All opens the full list to order, delete and answer requests), then a featured app, updates, New
+   and a shelf per category, then every app. Owned apps say Open, others Get; an install shows its ring on the shelf.
+   An icon zooms into its page (iOS 18). The last store read is saved, so the Store opens at once and offline.
 6. **Nightly versus release.** The Watch tab says which nightly kit the watch runs (its CAPS build id, else its stub
    and App Loader) and which kit this phone build was made for, and shows a problem with a fix when they differ.
 
@@ -89,7 +93,7 @@ ios/
     RootView.swift         the tab bar
     Model/                 Watch, WatchSession, WatchCache (SwiftData), Problem, BuildInfo, Account
     Watch/                 the Watch tab: the watch now, its problems with fixes, faces, pages, widgets
-    Apps/                  the Apps tab: installed and store together, app pages, settings pages, Directions
+    Apps/                  the Apps tab: the Store with On Your Watch on top, app pages, settings pages, Directions
     Faces/                 the Faces tab: the fmc.tools catalog, figOS faces, face install
     Settings/              the Settings tab: account, firmware, ringtone, notification icons, rescue, developer
     Services/              what runs without a screen: the Bluetooth link, the RPC listener, phone services for

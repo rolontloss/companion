@@ -22,7 +22,7 @@ import SwiftUI
 
     init() {
         // DEBUG screenshots: `-watch`, `-widgets <device>`, `-pages` open the Watch tab; `-firmware <state>` and
-        // `-signin` Settings; `-apps`, `-app <name>` Apps; `-directions` Vela Nav's Directions
+        // `-signin` Settings; `-apps`, `-installed`, `-app <name>` Apps; `-directions` Vela Nav's Directions
         let a = CommandLine.arguments
         if a.contains("-widgets") { tab = .watch; watchPath = [.widgets] }
         else if a.contains("-pages") { tab = .watch; watchPath = [.pages] }
@@ -30,6 +30,7 @@ import SwiftUI
         else if a.contains("-signin") { tab = .settings; settingsPath = [.signIn] }
         else if a.contains("-settings") { tab = .settings }
         else if let i = a.firstIndex(of: "-app"), i + 1 < a.count { tab = .apps; appsPath = [a[i + 1]] }
+        else if a.contains("-installed") { tab = .apps; appsPath = ["installed"] }
         else if a.contains("-apps") { tab = .apps }
         else if a.contains("-directions") { tab = .apps; appsPath = [Navigator.package, "directions"] }
         else if a.contains("-faces") { tab = .faces }
@@ -51,7 +52,7 @@ import SwiftUI
             appsPath = [name]
         case .manageApps:
             tab = .apps
-            appsPath = []
+            appsPath = ["installed"]
         }
     }
 
