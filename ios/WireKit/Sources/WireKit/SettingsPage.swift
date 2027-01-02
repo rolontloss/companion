@@ -23,7 +23,7 @@ public func settingsDocument(_ html: String) -> String {
         get: k => call("get", k), set: (k, v) => call("set", k, v ?? ""),
         headers: h => call("headers", h), setHeader: (h, n, v) => call("setHeader", h, n, v ?? ""),
         secrets: h => call("secrets", h), setSecret: (h, n, v) => call("setSecret", h, n, v ?? ""),
-        request: (m, u, b) => call("request", m, u, b ?? ""),
+        request: (m, u, b) => call("request", m, u, b ?? ""), phoneOnly: true,
         login: (h, o) => call("login", h, o.authorize, o.token, o.client, o.scope ?? ""), logout: h => call("logout", h),
         haptic: kind => call("haptic", kind),
       });
@@ -32,17 +32,29 @@ public func settingsDocument(_ html: String) -> String {
     """
 }
 
-/// A host as `http:<host>` caps have it: lowercase, no scheme, port or path. nil for anything else.
+/// A host as `http:<host>` caps have it: lowercase, no scheme, port or path; a name (`_` allowed, as in some local
+/// names) or an IPv6 address, with or without its brackets. nil for anything else.
 public func headerHost(_ text: String) -> String? {
-    let h = text.lowercased()
+    var h = text.lowercased()
+    if h.hasPrefix("["), h.hasSuffix("]"), h.contains(":") { h = String(h.dropFirst().dropLast()) }
+    let colons = h.utf8.filter { $0 == 0x3A }.count
+    if colons > 0 { // IPv6: two or more colons, hex digits and the dots of an IPv4 tail; one colon would be a port
+        return colons >= 2 && h.utf8.count <= 45 && h.utf8.allSatisfy {
+            (0x30...0x39).contains($0) || (0x61...0x66).contains($0) || $0 == 0x3A || $0 == 0x2E } ? h : nil
+    }
     return (1...253).contains(h.utf8.count) && h.utf8.allSatisfy {
-        (0x61...0x7A).contains($0) || (0x30...0x39).contains($0) || $0 == 0x2D || $0 == 0x2E } ? h : nil
+        (0x61...0x7A).contains($0) || (0x30...0x39).contains($0) || [0x2D, 0x2E, 0x5F].contains($0) } ? h : nil
 }
 
-/// `fmc.request`: a method http.request has, an https address, no body on a GET. nil: refused.
-public func settingsCall(_ method: String, _ url: String, _ body: String) -> HTTPCall? {
-    guard HTTPCall.methods.contains(method), let u = httpsURL(Data(url.utf8)), method != "GET" || body.isEmpty else { return nil }
-    return HTTPCall(method: method, url: u, body: Data(body.utf8))
+/// The longest reply a settings page gets, after a `#keep=` cut.
+public let settingsReplyMax = 256 << 10
+
+/// `fmc.request`: a method http.request has, an https address, no body on a GET, and the fields a `#keep=` at the
+/// end of the address cuts the reply to (`keepFields`). nil: refused.
+public func settingsCall(_ method: String, _ url: String, _ body: String) -> (call: HTTPCall, keep: [String]?)? {
+    guard HTTPCall.methods.contains(method), let (address, keep) = try? splitKeep(url),
+          let u = httpsURL(Data(address.utf8)), method != "GET" || body.isEmpty else { return nil }
+    return (HTTPCall(method: method, url: u, body: Data(body.utf8)), keep)
 }
 
 /// A header a page may set: a plain name, and a value of printable ASCII ("" removes the header). nil: refused.

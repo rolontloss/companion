@@ -1478,5 +1478,196 @@
     "ok": false
    }
   ]
+ },
+ "phone_only": {
+  "storage": {
+   "_ha": "https://ha.example.net",
+   "_e0": "light.reading_lamp",
+   "_e1": "switch.kettle",
+   "_x": "a b/c?d",
+   "score": "7"
+  },
+  "watch_storage": {
+   "read": [
+    "_ha",
+    "_e0"
+   ],
+   "ok": [
+    "score"
+   ]
+  },
+  "requests": [
+   {
+    "note": "a state read: the address, an id, the fields to keep",
+    "messages": [
+     "5231510140245f6861242f6170692f7374617465732f245f653024236b6565703d73746174652c617474726962757465732e6272696768746e657373"
+    ],
+    "request": {
+     "method": "GET",
+     "url": "https://ha.example.net/api/states/light.reading_lamp",
+     "body": ""
+    },
+    "keep": [
+     "state",
+     "attributes.brightness"
+    ]
+   },
+   {
+    "note": "a service call: the id put in the body as is, no reply body",
+    "messages": [
+     "52315102410001012e245f6861242f6170692f73657276696365732f686f6d65617373697374616e742f7475726e5f6f6e236b6565703d7b22656e746974795f6964223a22245f653124227d"
+    ],
+    "request": {
+     "method": "POST",
+     "url": "https://ha.example.net/api/services/homeassistant/turn_on",
+     "body": "7b22656e746974795f6964223a227377697463682e6b6574746c65227d"
+    },
+    "keep": []
+   },
+   {
+    "note": "a value in the address after the start is percent-encoded",
+    "messages": [
+     "5231510340245f6861242f712f245f7824"
+    ],
+    "request": {
+     "method": "GET",
+     "url": "https://ha.example.net/q/a%20b%2Fc%3Fd",
+     "body": ""
+    },
+    "keep": null
+   },
+   {
+    "note": "no phone-only value, no keep: as before",
+    "messages": [
+     "523151044068747470733a2f2f6578616d706c652e636f6d2f613f623d31"
+    ],
+    "request": {
+     "method": "GET",
+     "url": "https://example.com/a?b=1",
+     "body": ""
+    },
+    "keep": null
+   },
+   {
+    "note": "keep on any https address",
+    "messages": [
+     "523151054068747470733a2f2f6578616d706c652e636f6d2f61236b6565703d74656d70"
+    ],
+    "request": {
+     "method": "GET",
+     "url": "https://example.com/a",
+     "body": ""
+    },
+    "keep": [
+     "temp"
+    ]
+   },
+   {
+    "note": "a value that isn't there",
+    "messages": [
+     "5231510640245f6861242f6170692f7374617465732f245f653924"
+    ],
+    "bad": true
+   },
+   {
+    "note": "values only after a saved address: not into another host's address",
+    "messages": [
+     "523151074068747470733a2f2f6578616d706c652e636f6d2f3f613d245f686124"
+    ],
+    "bad": true
+   },
+   {
+    "note": "values only after a saved address: not into another host's body",
+    "messages": [
+     "52315108410001011568747470733a2f2f6578616d706c652e636f6d2f787b2261223a22245f653024227d"
+    ],
+    "bad": true
+   },
+   {
+    "note": "a saved value that isn't an https address",
+    "messages": [
+     "5231510940245f6530242f78"
+    ],
+    "bad": true
+   },
+   {
+    "note": "a bad keep field",
+    "messages": [
+     "5231510a40245f6861242f61236b6565703d73746174652c2c78"
+    ],
+    "bad": true
+   }
+  ],
+  "keep": [
+   {
+    "note": "an object: the fields it has, flat, in keep order",
+    "body": "{\"entity_id\":\"light.reading_lamp\",\"state\":\"on\",\"attributes\":{\"brightness\":128,\"friendly_name\":\"Reading lamp\",\"effect_list\":[\"a\",\"b\"]}}",
+    "keep": [
+     "state",
+     "attributes.brightness"
+    ],
+    "out": "{\"state\":\"on\",\"attributes.brightness\":128}"
+   },
+   {
+    "note": "a field it hasn't is left out",
+    "body": "{\"state\":\"off\",\"attributes\":{\"friendly_name\":\"Kettle\"}}",
+    "keep": [
+     "state",
+     "attributes.brightness"
+    ],
+    "out": "{\"state\":\"off\"}"
+   },
+   {
+    "note": "null stays null",
+    "body": "{\"state\":\"off\",\"attributes\":{\"brightness\":null}}",
+    "keep": [
+     "state",
+     "attributes.brightness"
+    ],
+    "out": "{\"state\":\"off\",\"attributes.brightness\":null}"
+   },
+   {
+    "note": "an array: one object each, others dropped",
+    "body": "[{\"entity_id\":\"a.b\",\"state\":\"on\",\"x\":1},7,{\"entity_id\":\"c.d\",\"state\":\"off\"}]",
+    "keep": [
+     "entity_id",
+     "state"
+    ],
+    "out": "[{\"entity_id\":\"a.b\",\"state\":\"on\"},{\"entity_id\":\"c.d\",\"state\":\"off\"}]"
+   },
+   {
+    "note": "keep nothing",
+    "body": "{\"state\":\"on\"}",
+    "keep": [],
+    "out": ""
+   },
+   {
+    "note": "not JSON",
+    "body": "<html>",
+    "keep": [
+     "state"
+    ],
+    "out": ""
+   }
+  ],
+  "scrub": [
+   {
+    "note": "a value put in never goes back",
+    "values": {
+     "_e0": "light.reading_lamp",
+     "_ha": "https://ha.example.net"
+    },
+    "body": "[{\"entity_id\":\"light.reading_lamp\",\"context\":\"https://ha.example.net/x\"}]",
+    "out": "[{\"entity_id\":\"$_e0$\",\"context\":\"$_ha$/x\"}]"
+   },
+   {
+    "note": "values under 3 bytes are left",
+    "values": {
+     "_s": "on"
+    },
+    "body": "{\"state\":\"on\"}",
+    "out": "{\"state\":\"on\"}"
+   }
+  ]
  }
 }

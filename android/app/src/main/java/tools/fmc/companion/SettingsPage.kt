@@ -29,11 +29,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import tools.fmc.companion.wire.KEEP_PAGE_DOWNLOAD_MAX
 import tools.fmc.companion.wire.OAuthRequest
 import tools.fmc.companion.wire.KeyValueStore
 import tools.fmc.companion.wire.RpcError
 import tools.fmc.companion.wire.headerHost
 import tools.fmc.companion.wire.looksSecret
+import tools.fmc.companion.wire.SETTINGS_REPLY_MAX
+import tools.fmc.companion.wire.keepFields
 import tools.fmc.companion.wire.settingValue
 import tools.fmc.companion.wire.settingsCall
 import tools.fmc.companion.wire.settingsDocument
@@ -170,14 +173,15 @@ class SettingsBridge(private val context: Context, private val pkg: String, priv
 
     private suspend fun runLater(a: List<String>): Any? = when (a.first() to a.size) {
         "request" to 4 -> {
-            val c = settingsCall(a[1], a[2], a[3]) ?: throw Refused("invalid")
+            val (c, keep) = settingsCall(a[1], a[2], a[3]) ?: throw Refused("invalid")
             allow(host(c.host))
-            val (code, body) = try {
-                PhoneServices(context, grants).fetch(pkg, c, 256 shl 10)
+            val (code, got) = try {
+                PhoneServices(context, grants).http(pkg, c, if (keep == null) SETTINGS_REPLY_MAX else KEEP_PAGE_DOWNLOAD_MAX)
             } catch (_: Exception) {
                 throw Refused("failed")
             }
-            if (body.size > 256 shl 10) throw Refused("failed")
+            val body = keep?.let { keepFields(got, it) } ?: got
+            if (body.size > SETTINGS_REPLY_MAX) throw Refused("failed")
             JSONObject().put("status", code).put("body", String(body))
         }
         "login" to 6 -> {

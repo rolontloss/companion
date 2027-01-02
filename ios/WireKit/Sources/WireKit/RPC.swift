@@ -325,15 +325,20 @@ func httpsURL(_ d: Data) -> URL? {
     return url
 }
 
-/// The joined `http.request` payload, `method:u8 ‖ url_len:u8 ‖ url ‖ body`; nil: unknown method, not https, a
-/// url past the end, GET with a body.
-public func parseHTTPCall(_ d: Data) -> HTTPCall? {
+/// The joined `http.request` payload, `method:u8 ‖ url_len:u8 ‖ url ‖ body`, as sent; nil: unknown method, a url
+/// past the end, GET with a body.
+public func splitHTTPCall(_ d: Data) -> (method: String, url: Data, body: Data)? {
     let b = [UInt8](d)
-    guard b.count >= 2, Int(b[0]) < HTTPCall.methods.count, b.count >= 2 + Int(b[1]),
-          let url = httpsURL(Data(b[2..<2 + Int(b[1])])) else { return nil }
+    guard b.count >= 2, Int(b[0]) < HTTPCall.methods.count, b.count >= 2 + Int(b[1]) else { return nil }
     let body = Data(b[(2 + Int(b[1]))...])
     guard b[0] != 0 || body.isEmpty else { return nil }
-    return HTTPCall(method: HTTPCall.methods[Int(b[0])], url: url, body: body)
+    return (HTTPCall.methods[Int(b[0])], Data(b[2..<2 + Int(b[1])]), body)
+}
+
+/// `splitHTTPCall` with an https address; nil also for anything else (a job's request has no phone-only values).
+public func parseHTTPCall(_ d: Data) -> HTTPCall? {
+    guard let p = splitHTTPCall(d), let url = httpsURL(p.url) else { return nil }
+    return HTTPCall(method: p.method, url: url, body: p.body)
 }
 
 /// A header the user set for a watch app's requests to one host.
@@ -469,8 +474,9 @@ public func notificationRecord(_ n: PhoneNotification, show: Bool) -> Data {
     func calendar(fromDay: Int, days: Int) async throws -> [CalendarEvent]
     func location() async throws -> LocationFix
     func weather() async throws -> (now: WeatherNow, hours: WeatherHours?, days: [WeatherDay])
-    /// http.get and http.request, with the user's headers and the cookie jar of (package, host).
-    func http(_ call: HTTPCall, package: String) async throws -> (code: Int, body: Data)
+    /// http.get and http.request, with the user's headers and the cookie jar of (package, host); TOO_LARGE for a body
+    /// over `limit`.
+    func http(_ call: HTTPCall, package: String, limit: Int) async throws -> (code: Int, body: Data)
     /// audio.transcribe finalization: on-device recognition first, Hosted only when enabled and allowed; DENIED
     /// without a usable provider. The WAV stays in memory and is never written to disk.
     func transcribe(_ package: String, wav: Data) async throws -> String
@@ -623,18 +629,20 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         let w = try await host.weather()
         return [weatherRecord(w.now)] + [w.hours.flatMap { weatherRecord($0, limit: hours) }].compactMap { $0 }
             + w.days.prefix(min(days, 7)).map { weatherRecord($0) }
-    case RPCMethod.http:
-        guard args.count <= 123, let url = httpsURL(args) else { throw RPCStatus.badRequest }
-        let call = HTTPCall(method: "GET", url: url)
-        try permit("http:\(call.host)")
-        let r = try await host.http(call, package: package)
-        return try httpRecords(code: r.code, body: r.body)
-    case RPCMethod.httpRequest:
-        guard let joined = try host.state.parts.add(package, id: id, method: method, args: args) else { return nil }
-        guard let call = parseHTTPCall(joined) else { throw RPCStatus.badRequest }
-        try permit("http:\(call.host)")
-        let r = try await host.http(call, package: package)
-        return try httpRecords(code: r.code, body: r.body)
+    case RPCMethod.http, RPCMethod.httpRequest:
+        let sent: (method: String, url: Data, body: Data)
+        if method == RPCMethod.http {
+            guard args.count <= 123 else { throw RPCStatus.badRequest }
+            sent = ("GET", args, Data())
+        } else {
+            guard let joined = try host.state.parts.add(package, id: id, method: method, args: args) else { return nil }
+            guard let p = splitHTTPCall(joined) else { throw RPCStatus.badRequest }
+            sent = p
+        }
+        let p = try phoneOnlyCall(method: sent.method, url: sent.url, body: sent.body) { host.state.storage.get(package, $0) }
+        try permit("http:\(p.call.host)")
+        let r = try await host.http(p.call, package: package, limit: p.downloadMax)
+        return try httpRecords(code: r.code, body: p.reply(r.body))
     case RPCMethod.audio:
         let audio = host.state.audio
         guard let step = a.first else { throw RPCStatus.badRequest }
@@ -700,7 +708,7 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         try permit("documents")
         return try await host.documents(package, method, joined)
     case RPCMethod.storageGet:
-        let key = try storageKey(args)
+        let key = try watchStorageKey(args)
         host.state.storage.noteRead(package, key)
         guard let value = host.state.storage.get(package, key) else { return [] }
         return valueRecords(value)
@@ -708,12 +716,12 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         guard let joined = try host.state.parts.add(package, id: id, method: method, args: args) else { return nil }
         let j = [UInt8](joined)
         guard let n = j.first, j.count >= 1 + Int(n) else { throw RPCStatus.badRequest }
-        let key = try storageKey(Data(j[1..<1 + Int(n)]))
+        let key = try watchStorageKey(Data(j[1..<1 + Int(n)]))
         try host.state.storage.put(package, key, Data(j[(1 + Int(n))...]))
         host.state.storage.noteWritten(package, key)
         return []
     case RPCMethod.storageDelete:
-        host.state.storage.delete(package, try storageKey(args))
+        host.state.storage.delete(package, try watchStorageKey(args))
         return []
     case RPCMethod.jobSet:
         guard let joined = try host.state.parts.add(package, id: id, method: method, args: args) else { return nil }
@@ -846,7 +854,7 @@ public func parseJob(_ d: Data) -> RefreshJob? {
     switch job.kind {
     case .http:
         guard let call = parseHTTPCall(job.spec) else { throw RPCStatus.badRequest }
-        let r = try await host.http(call, package: package)
+        let r = try await host.http(call, package: package, limit: httpBodyMax)
         return try httpRecords(code: r.code, body: r.body)
     case .weather: return try await run(0, RPCMethod.weather, job.spec, package: package, host: host) ?? []
     case .calendar: return try await run(0, RPCMethod.calendar, job.spec, package: package, host: host) ?? []

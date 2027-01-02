@@ -266,12 +266,17 @@ fun notificationRecord(ageMin: Long, app: String, text: String, show: Boolean): 
     }
 }
 
-/** The lowercased host of an `https://` URL of at most `max` bytes; null for anything else. */
+/** The lowercased host of an `https://` URL of at most `max` bytes, an IPv6 address without its brackets (as iOS gives
+ *  it); null for anything else. A name with `_` (some local names) is a host too, though URI leaves it out. */
 fun httpHost(args: ByteArray, max: Int = 123): String? {
     if (args.isEmpty() || args.size > max) return null
     val uri = runCatching { URI(String(args)) }.getOrNull() ?: return null
     if (uri.scheme?.lowercase() != "https") return null
-    return uri.host?.lowercase()?.takeIf { it.isNotEmpty() }
+    uri.host?.let { return it.lowercase().removeSurrounding("[", "]").takeIf { h -> h.isNotEmpty() } }
+    val authority = uri.rawAuthority?.takeIf { '@' !in it && '[' !in it } ?: return null
+    val port = authority.substringAfterLast(':', "")
+    if (port.isNotEmpty() && !port.all { it.isDigit() }) return null
+    return headerHost(authority.substringBeforeLast(':'))
 }
 
 /** One `http.request` (0x41), or `http.get` as GET with no body. `host` lowercased: the cap is `http:<host>`. */
@@ -285,15 +290,20 @@ class HttpCall(val method: String, val url: String, val host: String, val body: 
     }
 }
 
-/** The joined `http.request` payload, `method ‖ url_len ‖ url ‖ body`; null: unknown method, not https, a url past
- *  the end, GET with a body. */
-fun parseHttpCall(p: ByteArray): HttpCall? {
+/** The joined `http.request` payload, `method ‖ url_len ‖ url ‖ body`, as sent: (method, url, body); null: unknown
+ *  method, a url past the end, GET with a body. */
+fun splitHttpCall(p: ByteArray): Triple<String, ByteArray, ByteArray>? {
     if (p.size < 2 || p.u8(0) >= HttpCall.METHODS.size || p.size < 2 + p.u8(1)) return null
-    val urlBytes = p.copyOfRange(2, 2 + p.u8(1))
-    val host = httpHost(urlBytes, max = 255) ?: return null
     val body = p.copyOfRange(2 + p.u8(1), p.size)
     if (p.u8(0) == 0 && body.isNotEmpty()) return null
-    return HttpCall(HttpCall.METHODS[p.u8(0)], String(urlBytes), host, body)
+    return Triple(HttpCall.METHODS[p.u8(0)], p.copyOfRange(2, 2 + p.u8(1)), body)
+}
+
+/** [splitHttpCall] with an https address; null also for anything else (a job's request has no phone-only values). */
+fun parseHttpCall(p: ByteArray): HttpCall? {
+    val (method, url, body) = splitHttpCall(p) ?: return null
+    val host = httpHost(url, max = 255) ?: return null
+    return HttpCall(method, String(url), host, body)
 }
 
 /** The user's headers (name to value), plus `Content-Type: application/json` for a body that starts with `{` or `[`
@@ -362,8 +372,6 @@ fun capOf(method: Int, args: ByteArray): String? = when (method) {
     Method.CALENDAR -> "calendar".takeIf { args.size == 3 }
     Method.LOCATION -> "location"
     Method.WEATHER -> "weather".takeIf { weatherArgs(args) != null }
-    Method.HTTP -> httpHost(args)?.let { "http:$it" }
-    Method.HTTP_REQUEST -> parseHttpCall(args)?.let { "http:${it.host}" }
     Method.NOTIFICATIONS -> "notifications".takeIf { args.size == 1 }
     Method.BATTERY -> "" // no cap
     Method.NOTIFY -> parseAlert(args)?.let { "notify" }
@@ -397,9 +405,12 @@ interface Phone {
     fun saveJob(pkg: String, job: RefreshJob)
     fun deleteJob(pkg: String, id: Int)
 
-    /** The records of a granted call; `RpcError` for any other status. For http.request `args` is the joined
-     *  payload. */
+    /** The records of a granted call that isn't http.get or http.request; `RpcError` for any other status. */
     suspend fun call(pkg: String, method: Int, args: ByteArray): List<ByteArray>
+
+    /** A granted http.get or http.request, with the user's headers and the cookie jar of (pkg, host): (status, body);
+     *  TOO_LARGE for a body over `max`. */
+    suspend fun http(pkg: String, c: HttpCall, max: Int): Pair<Int, ByteArray>
 
     /** audio.transcribe finalization: on-device recognition first, Hosted only when enabled and allowed; DENIED
      *  without a usable provider. The WAV stays in memory and is never written to disk. */
@@ -449,6 +460,11 @@ suspend fun answer(pkg: String, msg: ByteArray, phone: Phone, budgetMs: Long = 7
     } catch (e: RpcError) {
         replies(r.id, e.status)
     }
+    if (method == Method.HTTP || method == Method.HTTP_REQUEST) return try {
+        replies(r.id, RpcStatus.OK, answerHttp(pkg, method, args, phone, budgetMs))
+    } catch (e: RpcError) {
+        replies(r.id, e.status)
+    }
     if (method == Method.JOB_DELETE) {
         if (args.size != 1) return replies(r.id, RpcStatus.BAD_REQUEST)
         phone.deleteJob(pkg, args.u8(0))
@@ -471,6 +487,27 @@ suspend fun answer(pkg: String, msg: ByteArray, phone: Phone, budgetMs: Long = 7
     val result = withTimeoutOrNull(budgetMs) { run.await() }
         ?: return replies(r.id, RpcStatus.UNAVAILABLE).also { run.cancel() }
     return result.fold({ replies(r.id, RpcStatus.OK, it) }, { replies(r.id, (it as? RpcError)?.status ?: RpcStatus.UNAVAILABLE) })
+}
+
+/** http.get (`args` the address) and http.request (the joined payload), with the app's phone-only values put in: the
+ *  grant is the filled host's. */
+private suspend fun answerHttp(pkg: String, method: Int, args: ByteArray, phone: Phone, budgetMs: Long): List<ByteArray> {
+    val sent = if (method == Method.HTTP) {
+        if (args.size > 123) throw RpcError(RpcStatus.BAD_REQUEST)
+        Triple("GET", args, ByteArray(0))
+    } else splitHttpCall(args) ?: throw RpcError(RpcStatus.BAD_REQUEST)
+    val p = phoneOnlyCall(sent.first, sent.second, sent.third) { phone.state.storage.get(pkg, it) }
+    val cap = "http:${p.call.host}"
+    when (phone.grants(pkg)[cap]) {
+        null -> { phone.ask(pkg, cap, method == Method.HTTP_REQUEST); throw RpcError(RpcStatus.ASK) }
+        false -> throw RpcError(RpcStatus.DENIED)
+        true -> if (!phone.osAllows(cap)) throw RpcError(RpcStatus.DENIED)
+    }
+    // not a child of the caller: a service stuck in blocking I/O must not hold the reply past the budget
+    val run = CoroutineScope(Dispatchers.IO).async { runCatching { phone.http(pkg, p.call, p.downloadMax) } }
+    val result = withTimeoutOrNull(budgetMs) { run.await() } ?: run { run.cancel(); throw RpcError(RpcStatus.UNAVAILABLE) }
+    val (code, body) = result.getOrElse { throw it as? RpcError ?: RpcError(RpcStatus.UNAVAILABLE) }
+    return httpRecords(code, p.reply(body))
 }
 
 private fun speechRecords(r: SpeechResult): List<ByteArray> {
@@ -556,14 +593,14 @@ private suspend fun answerAudio(pkg: String, id: Int, args: ByteArray, phone: Ph
 }
 
 private fun storage(st: KeyValueStore, pkg: String, method: Int, args: ByteArray): List<ByteArray> = when (method) {
-    Method.STORAGE_GET -> st.get(pkg, storageKey(args))?.let(::valueRecords) ?: emptyList()
+    Method.STORAGE_GET -> st.get(pkg, watchStorageKey(args))?.let(::valueRecords) ?: emptyList()
     Method.STORAGE_PUT -> {
         val n = args.firstOrNull()?.toInt()?.and(0xFF) ?: throw RpcError(RpcStatus.BAD_REQUEST)
         if (args.size < 1 + n) throw RpcError(RpcStatus.BAD_REQUEST)
-        st.put(pkg, storageKey(args.copyOfRange(1, 1 + n)), args.copyOfRange(1 + n, args.size))
+        st.put(pkg, watchStorageKey(args.copyOfRange(1, 1 + n)), args.copyOfRange(1 + n, args.size))
         emptyList()
     }
-    else -> { st.delete(pkg, storageKey(args)); emptyList() }
+    else -> { st.delete(pkg, watchStorageKey(args)); emptyList() }
 }
 
 // background jobs
@@ -592,6 +629,7 @@ data class RefreshJob(
     }
 
     /** The method whose records it delivers; [spec] is that method's args. */
+    /** The call that answers a weather or calendar job (a web request's job runs as `Phone.http`). */
     val method get() = when (kind) { JobKind.HTTP -> Method.HTTP_REQUEST; JobKind.WEATHER -> Method.WEATHER; else -> Method.CALENDAR }
 
     fun due(now: Long) = on && (last == null || now - last >= minutes * 60_000L)
@@ -620,5 +658,9 @@ fun parseJob(d: ByteArray): RefreshJob? {
 /** A due job's records, as its request would answer them; DENIED once its cap is off. Never asks. */
 suspend fun runJob(pkg: String, job: RefreshJob, phone: Phone): List<ByteArray> {
     if (phone.grants(pkg)[job.cap] != true || !phone.osAllows(job.cap)) throw RpcError(RpcStatus.DENIED)
+    if (job.kind == JobKind.HTTP) {
+        val c = parseHttpCall(job.spec) ?: throw RpcError(RpcStatus.BAD_REQUEST)
+        return phone.http(pkg, c, HTTP_BODY_MAX).let { (code, body) -> httpRecords(code, body) }
+    }
     return phone.call(pkg, job.method, job.spec)
 }

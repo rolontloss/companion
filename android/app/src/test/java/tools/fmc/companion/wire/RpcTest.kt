@@ -233,6 +233,14 @@ class RpcTest {
             calls += method to args
             return listOf(bytes(method))
         }
+        val https = mutableListOf<Pair<HttpCall, Int>>()
+        var reply = "ok".toByteArray()
+        override suspend fun http(pkg: String, c: HttpCall, max: Int): Pair<Int, ByteArray> {
+            if (slow) delay(10_000)
+            https += c to max
+            if (reply.size > max) throw RpcError(RpcStatus.TOO_LARGE)
+            return 200 to reply
+        }
         val wavs = mutableListOf<ByteArray>()
         var transcript = "hello"
         var transcribeError: Int? = null
@@ -281,12 +289,14 @@ class RpcTest {
         assertEquals(listOf(true), p.writes, "the ask says it can change data")
         p.grants["http:example.com"] = true
         assertEquals(RpcStatus.OK, status(answer("a", one, p)))
-        assertEquals(payload.hex(), p.calls.single().second.hex(), "the service gets the joined payload")
+        val sent = HttpCall("POST", "https://example.com/", "example.com", "{\"a\":1}".toByteArray())
+        assertEquals(sent, p.https.single().first, "the service gets the joined request")
+        assertEquals(HTTP_BODY_MAX, p.https.single().second, "no more than the watch takes")
         val a = part(5, 0, 2, payload.copyOfRange(0, 10))
         val b = part(5, 1, 2, payload.copyOfRange(10, payload.size))
         assertEquals(emptyList(), answer("a", a, p), "no reply before the last part")
         assertEquals(RpcStatus.OK, status(answer("a", b, p)))
-        assertEquals(payload.hex(), p.calls.last().second.hex())
+        assertEquals(sent, p.https.last().first)
         answer("a", a, p)
         assertEquals(RpcStatus.BAD_REQUEST, status(answer("a", part(6, 1, 2, payload.copyOfRange(10, payload.size)), p)), "new id")
         assertEquals(RpcStatus.BAD_REQUEST, status(answer("a", b, p)), "the dropped request doesn't come back")
@@ -580,8 +590,8 @@ class RpcTest {
         p.grants["http:api.example.com"] = true
         assertEquals(RpcStatus.OK, status(answer("a", set, p)))
         val job = p.jobs["a"]!!.single()
-        assertEquals(listOf(bytes(Method.HTTP_REQUEST).hex()), runJob("a", job, p).map { it.hex() })
-        assertEquals(job.spec.hex(), p.calls.last().second.hex(), "the job's spec goes as the method's args")
+        assertEquals(httpRecords(200, "ok".toByteArray()).map { it.hex() }, runJob("a", job, p).map { it.hex() })
+        assertEquals(parseHttpCall(job.spec), p.https.last().first, "the job's spec is the request")
         p.grants["http:api.example.com"] = false
         assertEquals(RpcStatus.DENIED, (runCatching { runJob("a", job, p) }.exceptionOrNull() as RpcError).status)
         assertEquals(RpcStatus.OK, status(answer("a", hex("523151049100"), p)))

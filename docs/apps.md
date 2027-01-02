@@ -190,13 +190,14 @@ What a store page has, on both platforms, each call a Promise:
 
 | Call | What it does |
 |---|---|
-| `fmc.get(key)` | The app's stored value as text, or null. The same store as the watch's `storage.get` |
+| `fmc.get(key)` | The app's stored value as text, or null. The same store as the watch's `storage.get`; a key that starts with `_` is the page's alone, which the watch can't read and only uses as `$_key$` in a request ([miniapp-rpc.md](miniapp-rpc.md), "Phone-only values") |
 | `fmc.set(key, value)` | Saves it; `""` deletes the key. 1–512 bytes of UTF-8, no control characters but `\n` (a list, one item a line) |
 | `fmc.setHeader(host, name, value)` | A header for the app's requests to that host, a token say; `""` removes it. Kept in the Keychain / SecureStore, never sent to the watch |
 | `fmc.headers(host)` | The names of the headers set for the host, `Authorization` for a sign-in too. No call reads a value back |
 | `fmc.setSecret(host, name, value)` | A key for a service that takes it in the address, the path or the body; `""` removes it. Kept like a header, never sent to the watch: the watch app writes `$name$` where the key goes and the phone fills it in ([miniapp-rpc.md](miniapp-rpc.md), "Secrets"). `name` as a header's |
 | `fmc.secrets(host)` | The names of the secrets saved for the host |
-| `fmc.request(method, url, body)` | A web request from the phone, with the host's headers, sign-in and cookies: `{status, body}`, the body as text, at most 256 KiB. For a Test button or a list to pick from |
+| `fmc.request(method, url, body)` | A web request from the phone, with the host's headers, sign-in and cookies: `{status, body}`, the body as text, at most 256 KiB. For a Test button or a list to pick from. `#keep=a,b.c` at the end of the address cuts a JSON reply to those fields first, as for the watch ("Phone-only values"), so a long list fits: up to 4 MiB is read before the cut |
+| `fmc.phoneOnly` | `true` where phone-only values (`_` keys, `$_key$`, `#keep=`) work. A page that needs them says to update the companion when it is missing |
 | `fmc.login(host, {authorize, token, client, scope})` | Signs the user in (below); from then on the app's requests to that host carry the access token |
 | `fmc.logout(host)` | Forgets the sign-in on the phone. The service isn't told |
 | `fmc.haptic(kind)` | A touch felt under the finger, unless the user has them off: `tap` (something is picked up), `tick` (a step passed, a switch flipped), `error` (refused). Newer than the rest: call it as `fmc.haptic?.("tick")` |
@@ -205,7 +206,8 @@ A refusal is an Error whose message is `invalid`, `token` (a token given to `set
 `denied` (the user said no, or closed the sign-in) or `failed` (no answer, or the service refused the sign-in).
 `request` and `login` ask the user to allow the host if they haven't answered yet, the same answer the watch's
 requests need; one they denied before stays denied until they change it on the app's page. Setting a header puts the host on the app's page as waiting for an answer, so the user can allow it before the
-watch asks, and Reset permissions finds the header.
+watch asks, and Reset permissions finds the header. A `host` is a name (`a–z 0–9 - . _`, any case) or an IPv6
+address with or without its brackets, as `new URL(…).hostname` gives it; no port.
 
 ```html
 <input id="url" placeholder="https://ha.example.net"> <input id="token" type="password">

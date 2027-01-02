@@ -5,7 +5,10 @@ import Testing
 // The same cases in Android's SettingsPageTest.
 @Test func settingsPageHostsAndHeaders() {
     #expect(headerHost("HA.example.net") == "ha.example.net")
-    for bad in ["", "https://a.b", "a.b/c", "a.b:8123", "a|b"] { #expect(headerHost(bad) == nil, "\(bad)") }
+    for bad in ["", "https://a.b", "a.b/c", "a.b:8123", "a|b", "2001:db8::g", "[a.b]"] { #expect(headerHost(bad) == nil, "\(bad)") }
+    #expect(headerHost("my_ha.local") == "my_ha.local", "an underscore in a local name")
+    #expect(headerHost("[2001:DB8::1]") == "2001:db8::1" && headerHost("2001:db8::1") == "2001:db8::1", "IPv6, as URL.host gives it")
+    #expect(headerHost("::ffff:192.0.2.1") == "::ffff:192.0.2.1")
     #expect(settingsHeader("Authorization", "Bearer x") == HTTPHeader(name: "Authorization", value: "Bearer x"))
     #expect(settingsHeader("X-Key", "") != nil)
     for (n, v) in [("", "v"), ("a b", "v"), ("a:", "v"), ("a", "x\r\nHost: y"), ("a", "ключ")] {

@@ -373,6 +373,34 @@ watch, and the phone never logs them.
   by cookie lasts while the companion runs. On iOS, cookies set on a redirect's own response are not kept.
 - Reset permissions and Delete from the Watch clear both.
 
+#### Phone-only values
+
+For what must not cross the link at all: the address of a server in the user's home, the ids of the things there,
+and what the server says about them beyond what the watch shows (`phone_only` vectors).
+
+- **Kept by the page.** A storage key that starts with `_` belongs to the app's settings page, which saves it with
+  `fmc.set` like any setting. The watch can't reach it: `storage.get`, `storage.put` and `storage.delete` on such a
+  key are `BAD_REQUEST`.
+- **Put in by the phone.** The watch app writes `$_key$` in `http.get` or `http.request`. A request may name them
+  only when its address starts with one: that value is the whole start of the address, as the page saved it
+  (`https://host:port`, a path if any), and the others are put in after it, percent-encoded in the address and as is
+  in the body. `$_ha$/api/states/$_e3$` with `_ha` = `https://ha.example.net:8123` and `_e3` = `light.desk` goes
+  out as `https://ha.example.net:8123/api/states/light.desk`. The cap, the ask, the headers and the cookies are the
+  filled host's. A name with no value saved, a `$_key$` in a request whose address doesn't start with one, or an
+  address that isn't https once filled is `BAD_REQUEST`. So a value only ever goes to the host the page saved.
+- **Cut by the phone.** `#keep=` at the end of the address (the fragment, which no server sees) names the fields of
+  a JSON reply the watch gets, at most 16, each 1–64 bytes of `A–Z a–z 0–9 _ - .`, a dot going into an object:
+  `#keep=state,attributes.brightness`. An object comes back flat, with only the fields it has, in that order:
+  `{"state":"on","attributes.brightness":128}`; `null` stays. An array comes back as an array of such objects (its
+  other items dropped). `#keep=` with no fields: no body. A reply that isn't JSON: no body. With `#keep=` the phone
+  reads up to 1 MiB before the cut; the 3751-byte limit applies to what is left. Any https address may carry it.
+- **Never back.** Every value put in (3 bytes or more) is replaced by its `$_key$` in the reply before it goes to the
+  watch, so a server that echoes the request can't send it there.
+- A job (`job.set`) runs its request as written: no values, no cut.
+- A companion from before this has no `_` keys for the watch to miss, but it sends `$_key$` as is and refuses the
+  address as not https: `BAD_REQUEST`. A settings page knows by `fmc.phoneOnly` (true) and says to update instead of
+  saving.
+
 ### `0x42 audio.transcribe`
 
 **Watch apps (Rust)**
@@ -444,7 +472,7 @@ them.
 
 A key/value store per package on the phone, so an app isn't limited to the watch's 4 KiB. No cap: an app reads and
 writes only its own keys. A key is 1–16 bytes of `A–Z a–z 0–9 . _ -`; any other key is `BAD_REQUEST` (`storage.keys`
-vectors).
+vectors). A key that starts with `_` is its settings page's alone, also `BAD_REQUEST` here ("Phone-only values").
 
 - `storage.get`: args the key. The value as `length:u16`, then the value in chunks of 121 bytes (`storage.get`
   vectors); a key with no value: `OK` with no records.

@@ -213,12 +213,8 @@ import WireKit
     }
 
     /// With the user's headers for (package, host) and its cookie jar; neither goes to the watch or the log.
+    /// `limit`: the longest body (`httpBodyMax` for the watch, more before a `#keep=` cut or for a settings page).
     /// ponytail: cookies set on a redirect's own response are not kept.
-    func http(_ call: HTTPCall, package: String) async throws -> (code: Int, body: Data) {
-        try await http(call, package: package, limit: httpBodyMax)
-    }
-
-    /// `limit`: the longest body, what the watch takes unless a settings page asks.
     func http(_ call: HTTPCall, package: String, limit: Int) async throws -> (code: Int, body: Data) {
         let bearer = try await Logins.shared.bearer(package, call.host)
         let user = Permissions.shared.headers(package, call.host)

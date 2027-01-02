@@ -120,10 +120,13 @@ struct SettingsPage: UIViewRepresentable {
             Permissions.shared.setHeader(package, host, h)
             return (NSNull(), nil)
         case ("request", 4):
-            guard let c = settingsCall(a[1], a[2], a[3]), headerHost(c.host) != nil else { return (nil, "invalid") }
+            guard let (c, keep) = settingsCall(a[1], a[2], a[3]), headerHost(c.host) != nil else { return (nil, "invalid") }
             guard await allowed(c.host) else { return (nil, "denied") }
-            guard let r = try? await PhoneServices.shared.http(c, package: package, limit: 256 << 10) else { return (nil, "failed") }
-            return (["status": r.code, "body": String(decoding: r.body, as: UTF8.self)] as [String: Any], nil)
+            guard let r = try? await PhoneServices.shared.http(c, package: package, limit: keep == nil ? settingsReplyMax : keepPageDownloadMax)
+            else { return (nil, "failed") }
+            let body = keep.map { keepFields(r.body, $0) } ?? r.body
+            guard body.count <= settingsReplyMax else { return (nil, "failed") }
+            return (["status": r.code, "body": String(decoding: body, as: UTF8.self)] as [String: Any], nil)
         case ("login", 6):
             guard let host = headerHost(a[1]), let r = OAuthRequest(authorize: a[2], token: a[3], client: a[4], scope: a[5])
             else { return (nil, "invalid") }

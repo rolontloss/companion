@@ -30,7 +30,7 @@ fun settingsDocument(html: String) = """
     get: k => call("get", k), set: (k, v) => call("set", k, v ?? ""),
     headers: h => call("headers", h), setHeader: (h, n, v) => call("setHeader", h, n, v ?? ""),
     secrets: h => call("secrets", h), setSecret: (h, n, v) => call("setSecret", h, n, v ?? ""),
-    request: (m, u, b) => call("request", m, u, b ?? ""),
+    request: (m, u, b) => call("request", m, u, b ?? ""), phoneOnly: true,
     login: (h, o) => call("login", h, o.authorize, o.token, o.client, o.scope ?? ""), logout: h => call("logout", h),
     haptic: kind => call("haptic", kind),
   });
@@ -54,13 +54,26 @@ fun settingValue(text: String): ByteArray? = text.toByteArray().takeIf {
     it.size in 1..SETTING_MAX && text.none { it.isISOControl() && it != '\n' } && !looksSecret(text)
 }
 
-/** A host as `http:<host>` caps have it: lowercase, no scheme, port or path. null for anything else. */
-fun headerHost(text: String): String? = text.lowercase().takeIf { Regex("[a-z0-9.-]{1,253}").matches(it) }
+/** A host as `http:<host>` caps have it: lowercase, no scheme, port or path; a name (`_` allowed, as in some local
+ *  names) or an IPv6 address, with or without its brackets. null for anything else. */
+fun headerHost(text: String): String? {
+    var h = text.lowercase()
+    if (h.startsWith("[") && h.endsWith("]") && ':' in h) h = h.substring(1, h.length - 1)
+    // IPv6: two or more colons, hex digits and the dots of an IPv4 tail; one colon would be a port
+    if (':' in h) return h.takeIf { it.count { c -> c == ':' } >= 2 && Regex("[0-9a-f:.]{2,45}").matches(it) }
+    return h.takeIf { Regex("[a-z0-9._-]{1,253}").matches(it) }
+}
 
-/** `fmc.request`: a method http.request has, an https address, no body on a GET. null: refused. */
-fun settingsCall(method: String, url: String, body: String): HttpCall? {
-    val host = httpHost(url.toByteArray(), max = 4096) ?: return null
-    return HttpCall(method, url, host, body.toByteArray()).takeIf { method in HttpCall.METHODS && (method != "GET" || body.isEmpty()) }
+/** The longest reply a settings page gets, after a `#keep=` cut. */
+const val SETTINGS_REPLY_MAX = 256 shl 10
+
+/** `fmc.request`: a method http.request has, an https address, no body on a GET, and the fields a `#keep=` at the
+ *  end of the address cuts the reply to ([keepFields]). null: refused. */
+fun settingsCall(method: String, url: String, body: String): Pair<HttpCall, List<String>?>? {
+    val (address, keep) = runCatching { splitKeep(url) }.getOrNull() ?: return null
+    val host = httpHost(address.toByteArray(), max = 4096) ?: return null
+    if (method !in HttpCall.METHODS || (method == "GET" && body.isNotEmpty())) return null
+    return HttpCall(method, address, host, body.toByteArray()) to keep
 }
 
 /** A header a page may set: a plain name, and a value of printable ASCII ("" removes the header). null: refused. */

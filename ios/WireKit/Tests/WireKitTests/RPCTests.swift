@@ -355,9 +355,13 @@ private let rv = RPCVectors.shared
          noHours ? nil : WeatherHours(hour: 22, hours: (0..<48).map { WeatherHour(temp: Double($0), code: 3, precip: 10, night: $0 < 9) }),
          (0..<10).map { WeatherDay(day: $0, min: 0, max: 1, code: 0, precip: 0) })
     }
-    func http(_ call: HTTPCall, package: String) async throws -> (code: Int, body: Data) {
+    var limits: [Int] = []
+    var reply = Data("ok".utf8)
+    func http(_ call: HTTPCall, package: String, limit: Int) async throws -> (code: Int, body: Data) {
         calls.append(call)
-        return (200, Data("ok".utf8))
+        limits.append(limit)
+        if reply.count > limit { throw RPCStatus.tooLarge }
+        return (200, reply)
     }
     var wavs: [Data] = []
     var transcript = "hello"
