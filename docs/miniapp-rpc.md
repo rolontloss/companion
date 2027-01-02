@@ -63,6 +63,8 @@ Capabilities:
 | `notify` | `notify` | iOS: notification authorization (a turned-off one drops it silently); Android: `POST_NOTIFICATIONS` |
 | `transcription` | `audio.transcribe` | System speech recognition on the phone |
 | `hosted` | Optional speech uploads | Phone-only endpoint, model and token per app |
+| `home` | `home.rooms`, `home.controls`, `home.scenes`, `home.set`, `home.scene` | iOS: Home data access (HomeKit). Android: none, the methods answer `UNAVAILABLE` |
+| `home.secure` | `home.set` on a lock, garage door, door or window, `home.scene` of a scene that touches one | the same as `home`; asked on its own, the first time such a write comes |
 
 Flow:
 
@@ -162,6 +164,10 @@ between don't touch the open request. The joined payload is at most 9 × 121 = 1
 | 3 `UNAVAILABLE` | the phone cannot answer now: no location fix, network down or timeout, iOS notifications |
 | 4 `ASK` | the user has not answered yet; the phone asked. Show "Allow on your phone" |
 | 5 `TOO_LARGE` | `http.get` / `http.request` body over 3751 bytes; `storage.put` over the package's quota |
+| 8 `OPEN_PHONE` | the phone can do it only with the companion on its screen (`home.*` while iOS keeps it in the background); for a write it posted a notification that does it when tapped |
+| 9 `UNKNOWN` | a write went out and no word came back in time: it may or may not have happened. Never sent again by itself |
+
+A watch app built before a status reads any status it doesn't know as an error.
 
 Text fields are UTF-8, cut by the phone to at most the stated size, at a character boundary (`utf8_cut` vectors:
 64 Cyrillic-only bytes stay 64).
@@ -191,6 +197,11 @@ Characters the watch has no glyph for stay as they are (they draw as `?`).
 | `0x81` | `media.control` | `media` |
 | `0x90` | `job.set` | the cap of its request |
 | `0x91` | `job.delete` | — |
+| `0xB0` | `home.rooms` | `home` |
+| `0xB1` | `home.controls` | `home` |
+| `0xB2` | `home.scenes` | `home` |
+| `0xB3` | `home.set` | `home` (`home.secure` too for a lock, garage door, door or window) |
+| `0xB4` | `home.scene` | `home` (`home.secure` too for a scene that touches one) |
 
 ### `0x01 caps`
 
@@ -350,9 +361,45 @@ watch, and the phone never logs them.
   `http:<host>` row, "Headers". iOS keeps them in the Keychain, Android in SecureStore (AES-GCM under a Keystore
   key). `User-Agent: FMC-Companion` unless the user sets their own. `Content-Type: application/json` when the body
   starts with `{` or `[` and the user set no `Content-Type`.
+- **Secrets.** A key the service wants anywhere but a header: in the address (`?key=…`), in the path, or in the
+  body. The app's settings page saves it once (`fmc.setSecret(host, name, value)`, [apps.md](apps.md)), and the
+  watch app writes `$name$` where it goes: `https://api.example.com/v1/x?key=$key$`. The phone fills it in on the way
+  out, percent-encoded in the address and as is in the body, so the key never crosses the link and costs the
+  address only the placeholder's bytes. Only the secrets saved for the request's own host are filled in, and a
+  request whose filled address names another host is refused (`BAD_REQUEST`). Kept with the headers, as a row named
+  `$name`, which the user sees and can delete there; such a row is sent as no header. A name with no secret saved
+  stays as written. An older companion sends `$name$` as is: the service then answers that the key is wrong.
 - **Cookies.** A jar per (package, host): what the host sets comes back on the next request. In memory, so a login
   by cookie lasts while the companion runs. On iOS, cookies set on a redirect's own response are not kept.
 - Reset permissions and Delete from the Watch clear both.
+
+#### Phone-only values
+
+For what must not cross the link at all: the address of a server in the user's home, the ids of the things there,
+and what the server says about them beyond what the watch shows (`phone_only` vectors).
+
+- **Kept by the page.** A storage key that starts with `_` belongs to the app's settings page, which saves it with
+  `fmc.set` like any setting. The watch can't reach it: `storage.get`, `storage.put` and `storage.delete` on such a
+  key are `BAD_REQUEST`.
+- **Put in by the phone.** The watch app writes `$_key$` in `http.get` or `http.request`. A request may name them
+  only when its address starts with one: that value is the whole start of the address, as the page saved it
+  (`https://host:port`, a path if any), and the others are put in after it, percent-encoded in the address and as is
+  in the body. `$_ha$/api/states/$_e3$` with `_ha` = `https://ha.example.net:8123` and `_e3` = `light.desk` goes
+  out as `https://ha.example.net:8123/api/states/light.desk`. The cap, the ask, the headers and the cookies are the
+  filled host's. A name with no value saved, a `$_key$` in a request whose address doesn't start with one, or an
+  address that isn't https once filled is `BAD_REQUEST`. So a value only ever goes to the host the page saved.
+- **Cut by the phone.** `#keep=` at the end of the address (the fragment, which no server sees) names the fields of
+  a JSON reply the watch gets, at most 16, each 1–64 bytes of `A–Z a–z 0–9 _ - .`, a dot going into an object:
+  `#keep=state,attributes.brightness`. An object comes back flat, with only the fields it has, in that order:
+  `{"state":"on","attributes.brightness":128}`; `null` stays. An array comes back as an array of such objects (its
+  other items dropped). `#keep=` with no fields: no body. A reply that isn't JSON: no body. With `#keep=` the phone
+  reads up to 1 MiB before the cut; the 3751-byte limit applies to what is left. Any https address may carry it.
+- **Never back.** Every value put in (3 bytes or more) is replaced by its `$_key$` in the reply before it goes to the
+  watch, so a server that echoes the request can't send it there.
+- A job (`job.set`) runs its request as written: no values, no cut.
+- A companion from before this has no `_` keys for the watch to miss, but it sends `$_key$` as is and refuses the
+  address as not https: `BAD_REQUEST`. A settings page knows by `fmc.phoneOnly` (true) and says to update instead of
+  saving.
 
 ### `0x42 audio.transcribe`
 
@@ -425,7 +472,7 @@ them.
 
 A key/value store per package on the phone, so an app isn't limited to the watch's 4 KiB. No cap: an app reads and
 writes only its own keys. A key is 1–16 bytes of `A–Z a–z 0–9 . _ -`; any other key is `BAD_REQUEST` (`storage.keys`
-vectors).
+vectors). A key that starts with `_` is its settings page's alone, also `BAD_REQUEST` here ("Phone-only values").
 
 - `storage.get`: args the key. The value as `length:u16`, then the value in chunks of 121 bytes (`storage.get`
   vectors); a key with no value: `OK` with no records.
@@ -594,6 +641,113 @@ When: once the link is up, then when the hour changes. The same bytes aren't sen
 sends once; the stub doesn't write what it already has). After a write the next waits 60 s, after a `Later` the time it
 names; with no forecast or a refused push it is tried again in 5 min.
 
+### `0xB0`–`0xB4` Home (HomeKit)
+
+iOS only: Apple Home has no web API, and only an app with the HomeKit entitlement reads or changes it, through
+`HMHomeManager`. Android answers `UNAVAILABLE` to all five and `caps` never lists them. Only the primary home is
+served (the first one when none is primary).
+
+**When the phone can.** iOS lets an app read and change accessories only while it is in the foreground: in the
+background HomeKit refuses accessory reads and writes (`HMError` 80, "Handler does not support background access").
+What it still gives a backgrounded app is unverified; see "Home in the background" below. So every reply starts with
+a head record saying whether the phone is **live** (the companion on screen: values read now, writes go through at
+once). Not live:
+
+- `home.rooms`, `home.controls`, `home.scenes` answer from what HomeKit last told the phone (values marked
+  not fresh); with nothing loaded yet, `OPEN_PHONE`.
+- `home.set`, `home.scene` try the write; refused for the background, they answer `OPEN_PHONE` and post a
+  notification on the phone ("Turn on Floor Lamp", "From your watch. Tap to do it now."), which does the write when tapped, within 2
+  minutes, without asking again. The CMF watch shows that notification too, but a tap there can't open the phone app.
+
+Head record, the first record of every `OK` answer of these methods (`home` vectors):
+
+```
+flags:u8 ‖ count:u8
+```
+
+`flags` bit 0 live, bit 1 the phone shows temperatures in °F (its region's), bit 2 names hidden ("Show text on the
+watch" is off for this package). `count` how many records follow.
+
+Ids are `u16`s the phone gives every room, control and scene, kept on the phone (the same across restarts while
+the thing lives; a new one never reuses an old id). Names are UTF-8, cut as below, empty with bit 2: the watch then
+shows the type and a number ("Light 2"). **Room and accessory names are personal**: anyone near enough to the
+watch's Bluetooth can read them, as calendar titles (see "Personal data"), so they come only with "Show text on the
+watch" on.
+
+#### `0xB0 home.rooms`
+
+Args none. After the head, one record per room that has a control (at most 31), in Home's order, then the home's
+default room when a control is in it:
+
+```
+room:u16 ‖ count:u8 ‖ on:u8 ‖ name
+```
+
+`count` its controls, `on` how many of its lights, switches, outlets and fans are on now (as known), `name` ≤ 24
+bytes.
+
+#### `0xB1 home.controls`
+
+Args `room:u16`. After the head, one record per control in that room (at most 31): a **control** is one service of an
+accessory, so a fan with a light is two. A room it doesn't know: the head with `count` 0.
+
+```
+id:u16 ‖ type:u8 ‖ flags:u8 ‖ level:i16 ‖ now:i16 ‖ min:i16 ‖ max:i16 ‖ step:u8 ‖ state:u8 ‖ name
+```
+
+| `type` | | `level` | `now` | `state` |
+|---|---|---|---|---|
+| 1 light | power, brightness | brightness % | — | — |
+| 2 switch, 3 outlet | power | — | — | outlet: 1 in use |
+| 4 fan | power, speed | speed % | — | — |
+| 5 thermostat | target temperature | target, 0.1 °C | current, 0.1 °C | 0 off, 1 heating, 2 cooling |
+| 6 lock | secured | — | — | 0 unsecured, 1 secured, 2 jammed, 3 unknown |
+| 7 garage door | open | — | — | 0 open, 1 closed, 2 opening, 3 closing, 4 stopped |
+| 8 door, 9 window, 10 blind | open, position | target position % | current position % | 0 closing, 1 opening, 2 stopped |
+| 11 temperature | read only | — | 0.1 °C | — |
+| 12 humidity | read only | — | % | — |
+| 13 contact, 14 motion, 15 leak, 16 smoke | read only | — | — | — |
+
+`flags`: bit 0 on (power on; a lock secured; a garage door, door, window or blind open; a contact open, motion,
+a leak or smoke detected), bit 1 not reachable, bit 2 secure (a write needs the watch's confirm and `home.secure`),
+bit 3 has a level (`level`, `min`, `max`, `step` in `level`'s unit; else all 0), bit 4 value not known, bit 5 can be
+switched (`home.set` what 0), bit 6 needs attention (jammed, obstructed). `name` ≤ 32 bytes. A thermostat's `level`
+and `now` are always °C: the watch converts with head bit 1. Fresh: live, the phone reads every value first (at most
+3 s; what doesn't answer keeps its last value with bit 4 if it has none).
+
+#### `0xB2 home.scenes`
+
+Args none. After the head, the home's scenes (at most 31), in Home's order:
+
+```
+id:u16 ‖ flags:u8 ‖ name
+```
+
+`flags` bit 2 secure (it locks, unlocks or opens something), `name` ≤ 32 bytes.
+
+#### `0xB3 home.set`
+
+Args `id:u16 ‖ what:u8 ‖ value:i16 ‖ confirm:u8`. `what` 0 switches it (`value` 1 on, secured or open; 0 off,
+unsecured or closed), 1 sets the level (`value` in `level`'s unit, clamped to its range and step). `confirm` 1 when the
+watch asked the user first; a secure control without it, an unknown id, a `what` the control hasn't: `BAD_REQUEST`. A
+secure control also needs `home.secure` (`ASK`, `DENIED` as any cap).
+
+`OK`: the head, then the control's record as it is now. `OPEN_PHONE`: not done, waiting for a tap on the phone.
+`UNAVAILABLE`: HomeKit said it didn't happen (not reachable, refused). `UNKNOWN`: HomeKit didn't answer within 5 s, so
+it may still happen. The watch never repeats a write by itself after `UNKNOWN` or no answer at all.
+
+#### `0xB4 home.scene`
+
+Args `id:u16 ‖ confirm:u8`. Runs the scene. Statuses as `home.set`; a secure scene needs `confirm` and
+`home.secure`. `OK`: the head alone.
+
+#### Home in the background
+
+The developer log (Settings, Developer) records every Home call with whether the companion was in the foreground
+or background and HomeKit's error code, never names. Until that has been read on a real phone with the companion in
+the background, this section's "refused in the background" comes from other developers' reports (iMCP issue 317,
+Apple Developer Forums 779354), not our own test.
+
 ### `0x70 phone.battery`
 
 Args: none. No cap. One record (`battery` vectors):
@@ -633,6 +787,7 @@ client, so anyone in range can read them off the air.
   Before public release, resolve whether this Bluetooth link is acceptable for recorded speech and transcripts, and
   verify locked-screen recording, the advertised maximum hold, and folder recovery on a real Watch Pro 2 paired with
   both Android and iOS.
+- Home: room, accessory and scene names behind the same switch; ids, types and values always (they say only
 - Never sent: event locations, attendees, notes; notification senders' details beyond the text; precise coordinates.
 
 A real fix needs a key the watch and phone share that does not leave over the air; out of scope here.

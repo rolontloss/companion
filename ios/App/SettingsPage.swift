@@ -58,7 +58,7 @@ struct SettingsPage: UIViewRepresentable {
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
         guard message.frameInfo.isMainFrame, let a = message.body as? [String] else { return (nil, "invalid") }
         let r = await call(a)
-        if !preview, r.1 == nil, ["set", "setHeader", "login", "logout"].contains(a.first) { RPCListener.shared.changed(package) }
+        if !preview, r.1 == nil, ["set", "setHeader", "setSecret", "login", "logout"].contains(a.first) { RPCListener.shared.changed(package) }
         return r
     }
 
@@ -106,17 +106,27 @@ struct SettingsPage: UIViewRepresentable {
             return (NSNull(), nil)
         case ("headers", 2):
             guard let host = headerHost(a[1]) else { return (nil, "invalid") }
-            return (Permissions.shared.headers(package, host).map(\.name)
+            return (Permissions.shared.headers(package, host).map(\.name).filter { !$0.hasPrefix("$") }
                 + (Logins.shared.get(package, host) == nil ? [] : ["Authorization"]), nil)
+        case ("secrets", 2):
+            guard let host = headerHost(a[1]) else { return (nil, "invalid") }
+            return (Permissions.shared.headers(package, host).map(\.name).filter { $0.hasPrefix("$") }.map { String($0.dropFirst()) }, nil)
+        case ("setSecret", 4):
+            guard let host = headerHost(a[1]), let h = settingsSecret(a[2], a[3]) else { return (nil, "invalid") }
+            Permissions.shared.setHeader(package, host, h)
+            return (NSNull(), nil)
         case ("setHeader", 4):
             guard let host = headerHost(a[1]), let h = settingsHeader(a[2], a[3]) else { return (nil, "invalid") }
             Permissions.shared.setHeader(package, host, h)
             return (NSNull(), nil)
         case ("request", 4):
-            guard let c = settingsCall(a[1], a[2], a[3]), headerHost(c.host) != nil else { return (nil, "invalid") }
+            guard let (c, keep) = settingsCall(a[1], a[2], a[3]), headerHost(c.host) != nil else { return (nil, "invalid") }
             guard await allowed(c.host) else { return (nil, "denied") }
-            guard let r = try? await PhoneServices.shared.http(c, package: package, limit: 256 << 10) else { return (nil, "failed") }
-            return (["status": r.code, "body": String(decoding: r.body, as: UTF8.self)] as [String: Any], nil)
+            guard let r = try? await PhoneServices.shared.http(c, package: package, limit: keep == nil ? settingsReplyMax : keepPageDownloadMax)
+            else { return (nil, "failed") }
+            let body = keep.map { keepFields(r.body, $0) } ?? r.body
+            guard body.count <= settingsReplyMax else { return (nil, "failed") }
+            return (["status": r.code, "body": String(decoding: body, as: UTF8.self)] as [String: Any], nil)
         case ("login", 6):
             guard let host = headerHost(a[1]), let r = OAuthRequest(authorize: a[2], token: a[3], client: a[4], scope: a[5])
             else { return (nil, "invalid") }

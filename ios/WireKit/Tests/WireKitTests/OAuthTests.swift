@@ -50,7 +50,13 @@ private let ha = OAuthRequest(authorize: "https://ha.example.net/auth/authorize"
 }
 
 @Test func settingsPageRequests() {
-    #expect(settingsCall("POST", "https://HA.example.net/api/template", "{}")?.host == "ha.example.net")
+    #expect(settingsCall("POST", "https://HA.example.net/api/template", "{}")?.call.host == "ha.example.net")
+    #expect(settingsCall("POST", "https://HA.example.net/api/template", "{}")?.keep == nil)
+    let listed = settingsCall("GET", "https://ha.example.net/api/states#keep=entity_id,attributes.friendly_name", "")
+    #expect(listed?.call.url.absoluteString == "https://ha.example.net/api/states", "the cut is the phone's, not the host's")
+    #expect(listed?.keep == ["entity_id", "attributes.friendly_name"])
+    #expect(settingsCall("GET", "https://ha.example.net/api/states#keep=a..b", "") == nil)
+    #expect(settingsCall("GET", "https://[2001:db8::1]:8123/api/states", "")?.call.host == "2001:db8::1")
     for (m, u, b) in [("GET", "https://a.b", "x"), ("HEAD", "https://a.b", ""), ("GET", "http://a.b", ""), ("GET", "a.b", "")] {
         #expect(settingsCall(m, u, b) == nil, "\(m) \(u)")
     }

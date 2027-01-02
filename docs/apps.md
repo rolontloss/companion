@@ -190,11 +190,14 @@ What a store page has, on both platforms, each call a Promise:
 
 | Call | What it does |
 |---|---|
-| `fmc.get(key)` | The app's stored value as text, or null. The same store as the watch's `storage.get` |
+| `fmc.get(key)` | The app's stored value as text, or null. The same store as the watch's `storage.get`; a key that starts with `_` is the page's alone, which the watch can't read and only uses as `$_key$` in a request ([miniapp-rpc.md](miniapp-rpc.md), "Phone-only values") |
 | `fmc.set(key, value)` | Saves it; `""` deletes the key. 1–512 bytes of UTF-8, no control characters but `\n` (a list, one item a line) |
 | `fmc.setHeader(host, name, value)` | A header for the app's requests to that host, a token say; `""` removes it. Kept in the Keychain / SecureStore, never sent to the watch |
 | `fmc.headers(host)` | The names of the headers set for the host, `Authorization` for a sign-in too. No call reads a value back |
-| `fmc.request(method, url, body)` | A web request from the phone, with the host's headers, sign-in and cookies: `{status, body}`, the body as text, at most 256 KiB. For a Test button or a list to pick from |
+| `fmc.setSecret(host, name, value)` | A key for a service that takes it in the address, the path or the body; `""` removes it. Kept like a header, never sent to the watch: the watch app writes `$name$` where the key goes and the phone fills it in ([miniapp-rpc.md](miniapp-rpc.md), "Secrets"). `name` as a header's |
+| `fmc.secrets(host)` | The names of the secrets saved for the host |
+| `fmc.request(method, url, body)` | A web request from the phone, with the host's headers, sign-in and cookies: `{status, body}`, the body as text, at most 256 KiB. For a Test button or a list to pick from. `#keep=a,b.c` at the end of the address cuts a JSON reply to those fields first, as for the watch ("Phone-only values"), so a long list fits: up to 4 MiB is read before the cut |
+| `fmc.phoneOnly` | `true` where phone-only values (`_` keys, `$_key$`, `#keep=`) work. A page that needs them says to update the companion when it is missing |
 | `fmc.login(host, {authorize, token, client, scope})` | Signs the user in (below); from then on the app's requests to that host carry the access token |
 | `fmc.logout(host)` | Forgets the sign-in on the phone. The service isn't told |
 | `fmc.haptic(kind)` | A touch felt under the finger, unless the user has them off: `tap` (something is picked up), `tick` (a step passed, a switch flipped), `error` (refused). Newer than the rest: call it as `fmc.haptic?.("tick")` |
@@ -203,7 +206,8 @@ A refusal is an Error whose message is `invalid`, `token` (a token given to `set
 `denied` (the user said no, or closed the sign-in) or `failed` (no answer, or the service refused the sign-in).
 `request` and `login` ask the user to allow the host if they haven't answered yet, the same answer the watch's
 requests need; one they denied before stays denied until they change it on the app's page. Setting a header puts the host on the app's page as waiting for an answer, so the user can allow it before the
-watch asks, and Reset permissions finds the header.
+watch asks, and Reset permissions finds the header. A `host` is a name (`a–z 0–9 - . _`, any case) or an IPv6
+address with or without its brackets, as `new URL(…).hostname` gives it; no port.
 
 ```html
 <input id="url" placeholder="https://ha.example.net"> <input id="token" type="password">
@@ -216,6 +220,23 @@ watch asks, and Reset permissions finds the header.
   }
 </script>
 ```
+
+A key that goes in the address, with a fallback for a companion from before `setSecret` (the watch app then adds
+the stored `key` itself, so it crosses the link):
+
+```html
+<input id="key" type="password"> <button id="save">Save</button>
+<script>
+  save.onclick = async () => {
+    if (fmc.setSecret) {
+      await fmc.setSecret("api.example.com", "key", key.value)
+      await fmc.set("key", "")
+    } else await fmc.set("key", key.value)
+  }
+</script>
+```
+
+The watch app asks for `https://api.example.com/v1/x?key=$key$`, or with the stored `key` when there is one.
 
 ### Signing in
 
@@ -236,7 +257,7 @@ and `token` are the service's two addresses, both https, `client` the client id,
 
 ### Telling the watch
 
-After `set`, `setHeader`, `login` or `logout` the phone sends `R1C` ([miniapp-rpc.md](miniapp-rpc.md), "Settings
+After `set`, `setHeader`, `setSecret`, `login` or `logout` the phone sends `R1C` ([miniapp-rpc.md](miniapp-rpc.md), "Settings
 changed") to the watch app if it's the one on the screen, half a second after the last call, so one Save is one message.
 
 - The page itself gets no network (a content security policy ahead of its first byte, images from `data:` only), can't
@@ -326,3 +347,25 @@ yet.
 
 So the phone side stays a small set of native services. A new capability is a new method in miniapp-rpc.md, not code
 loaded at runtime. Anyone who needs something much bigger can build their own companion on the same wire protocol.
+
+## Ringtone
+
+Watch, Ringtone (iOS, Watch 3 Pro only) sets the watch's call ring to a part of a video or a sound file. WireKit
+`Ringtone` reads the file's sound at 16 kHz mono, cuts 1 to 10 s, makes it as loud as it goes, and encodes AAC-LC in
+ADTS frames at about 24 kbit/s, the form of the watch's own sounds. It then stores it as the watch does (`.act`: two
+mark bytes, each byte pair swapped and XORed) and writes it into the store's Ringtone app (fmctools/apps,
+`apps/ringtone`) behind its `RINGTONE` mark: length, CRC, sound, then the package's image and header CRCs again.
+Listen plays the converted AAC, so the owner hears the lower quality first. Put It on the Watch installs that package
+as any store app goes, so the 16 or 24 slots and Busy work as they do for the Store.
+
+Opened on the watch, the app copies the ten other sounds from `/NAND:K/` to `/NAND:/tone_*`, saves the ringtone as
+`tone_ring1.act`, reads every copy back, and only then points the sound manager at that folder. That is one word
+in RAM (firmware 1.0.1.77), so a restart brings the watch's own ring back. The app sends `r1`, on (1) or not (0), and
+the sound's CRC: `RPCListener` hands it to `RingtoneModel`, which counts it as on only for the sound this phone sent
+last. While it is on, every connect writes `Ringtone.switchCommands(own: true)` to the watch's debug shell, provided
+the watch is a Watch 3 Pro with the patched firmware and the app is still on it. Use the Watch's Own Ring writes
+`switchCommands(own: false)`. The shell gives no reply to these over Bluetooth, so the phone can't read them back.
+
+Until the store has the Ringtone app, a build can carry its package: put `ringtone.wp2app` (an apps build against the
+stub-24 SDK) in `ios/Bundled/`, which git ignores, and the "Bundled watch apps" build phase copies it into the app. The
+store's package wins once there is one. Android doesn't have Ringtone yet.

@@ -22,10 +22,19 @@ class SettingsPageTest {
     @Test
     fun hostsAndHeaders() {
         assertEquals("ha.example.net", headerHost("HA.example.net"))
-        for (bad in listOf("", "https://a.b", "a.b/c", "a.b:8123", "a|b")) assertNull(headerHost(bad), bad)
+        for (bad in listOf("", "https://a.b", "a.b/c", "a.b:8123", "a|b", "2001:db8::g", "[a.b]")) assertNull(headerHost(bad), bad)
+        assertEquals("my_ha.local", headerHost("my_ha.local"), "an underscore in a local name")
+        assertEquals("2001:db8::1", headerHost("[2001:DB8::1]"), "IPv6, as URI.host gives it, without brackets")
+        assertEquals("2001:db8::1", headerHost("2001:db8::1"))
+        assertEquals("::ffff:192.0.2.1", headerHost("::ffff:192.0.2.1"))
         assertEquals("Authorization" to "Bearer x", settingsHeader("Authorization", "Bearer x"))
         assertNotNull(settingsHeader("X-Key", ""))
-        for ((n, v) in listOf("" to "v", "a b" to "v", "a:" to "v", "a" to "x\r\nHost: y", "a" to "ключ")) assertNull(settingsHeader(n, v), n)
+        for ((n, v) in listOf("" to "v", "a b" to "v", "a:" to "v", "a" to "x\r\nHost: y", "a" to "ключ")) {
+            assertNull(settingsHeader(n, v), n)
+            assertNull(settingsSecret(n, v), n)
+        }
+        assertEquals("\$key" to "abc", settingsSecret("key", "abc"))
+        assertNull(settingsSecret("\$key", "abc"))
     }
 
     @Test

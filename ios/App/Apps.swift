@@ -116,37 +116,87 @@ struct WatchApp: Identifiable {
 
     /// The saved order of the watch read last.
     var names: [String] { byWatch[watch ?? ""] ?? [] }
-    /// Changed on the phone and not on the watch yet: sent on Done, again after a Busy on the next read.
-    private(set) var unsent = false
+    /// Changed on the phone and not on the watch yet, per watch, kept across launches: sent on Done, again on the
+    /// next read of the watch after a Busy, or with the next App Loader update.
+    private var unsentWatches = Set(UserDefaults.standard.stringArray(forKey: "app-order-unsent") ?? []) {
+        didSet { UserDefaults.standard.set(Array(unsentWatches), forKey: "app-order-unsent") }
+    }
+    /// The order last sent to each watch, in its loader.
+    private var sentByWatch = UserDefaults.standard.dictionary(forKey: "app-order-sent") as? [String: [String]] ?? [:] {
+        didSet { UserDefaults.standard.set(sentByWatch, forKey: "app-order-sent") }
+    }
+    var unsent: Bool { unsentWatches.contains(watch ?? "") }
     private(set) var sending = false
-    /// Why the last send didn't reach the watch.
+    /// Why the order isn't on the watch yet; nil once it is.
     private(set) var status: String?
 
     func set(_ names: [String]) {
         byWatch[watch ?? ""] = names
         UserDefaults.standard.set(byWatch, forKey: Self.key)
-        unsent = true
+        unsentWatches.insert(watch ?? "")
+    }
+
+    /// The order in the watch's loader: the one sent last, or the saved one when nothing is waiting.
+    private var namesOnWatch: [String] { unsent ? sentByWatch[watch ?? ""] ?? [] : names }
+
+    /// What one loader transfer carries: the watch it is for and the order patched into it, nil when the loader
+    /// couldn't take one. Taken when the transfer starts, so a change made while it runs stays unsent.
+    struct Shipment {
+        let watch: String
+        let order: [String]?
     }
 
     /// The loader package with this order in it (cmf-watch-sdk docs/app-order.md); as it is when it has no table.
-    /// Every loader the phone installs goes through here, or an update would put the menu back in slot order.
-    func patched(_ loader: Data) -> Data { (try? ordered(loader)) ?? loader }
+    /// Every loader the phone installs goes through here, or an update would put the menu back in slot order; once
+    /// it is installed, pass the shipment to `sent`.
+    func patched(_ loader: Data) -> (package: Data, shipment: Shipment) {
+        let order = names
+        guard let package = try? setOrder(loader, names: Array(order.prefix(orderCapacity(loader)))) else {
+            return (loader, Shipment(watch: watch ?? "", order: nil))
+        }
+        return (package, Shipment(watch: watch ?? "", order: order))
+    }
 
     /// A firmware with its own App Loader put it on the watch without the order: it goes again.
     private func lost(_ state: LoaderState?) -> Bool {
         guard let state, let pkg = FirmwareModel.shared.check?.loaderPackage, let store = parseHeader(pkg),
-              let ordered = parseHeader(patched(pkg)) else { return false }
+              let ordered = parseHeader(patched(pkg).package) else { return false }
         return state.orderLost(store: store, ordered: ordered)
     }
 
-    /// As many names as the loader's table takes.
-    private func ordered(_ loader: Data) throws -> Data {
-        try setOrder(loader, names: Array(names.prefix(orderCapacity(loader))))
+    /// The loader the watch would have with the order it has now: no update is due just for an unsent order.
+    func patchedAsOnWatch(_ loader: Data) -> Data { Self.patched(loader, namesOnWatch) }
+
+    private static func patched(_ loader: Data, _ names: [String]) -> Data {
+        (try? setOrder(loader, names: Array(names.prefix(orderCapacity(loader))))) ?? loader
     }
 
-    /// The order goes inside the loader: the store's loader with the table patched, installed to slot 0xFF.
+    /// A loader transfer finished: the order it carried is on that watch. It is sent only if it is still the order
+    /// saved for that watch; one changed during the transfer, or a loader that took no order, stays unsent.
+    func sent(_ shipment: Shipment) {
+        guard let order = shipment.order else { return }
+        sentByWatch[shipment.watch] = order
+        guard byWatch[shipment.watch] ?? [] == order else { return }
+        unsentWatches.remove(shipment.watch)
+        if shipment.watch == watch ?? "" { status = nil }
+    }
+
+    /// The order goes inside the loader: the store's loader with the table patched, installed to slot 0xFF. Every
+    /// way it can't go says why in `status`.
     func send(_ watch: WatchModel) async {
-        guard unsent || lost(watch.loader), !sending, watch.loader?.loader != nil, !FirmwareModel.shared.ownLoader else { return }
+        guard unsent || lost(watch.loader), !sending else { return }
+        guard let state = watch.loader else {
+            status = String(localized: "Connect the watch to send the order. It stays on this phone until then.")
+            return
+        }
+        guard state.loader != nil else {
+            status = String(localized: "The watch has no App Loader yet. Install it under Watch, Firmware; the order goes with it.")
+            return
+        }
+        guard !FirmwareModel.shared.ownLoader else {
+            status = String(localized: "figOS brings its own App Loader, which keeps its own order. The order stays on this phone.")
+            return
+        }
         sending = true
         defer { sending = false }
         let fw = FirmwareModel.shared
@@ -155,18 +205,18 @@ struct WatchApp: Identifiable {
             status = String(localized: "Couldn't load the App Loader from fmc.tools to send the order. Pull to refresh to try again.")
             return
         }
-        // the order rides in the fmc.tools loader: on a watch running another build (one installed from a file), sending
-        // it would replace that build, so the order waits on the phone
-        if let mine = watch.loader?.loader, let store = parseHeader(loader), mine.size != store.size {
-            status = String(localized: "Your watch has a different App Loader than fmc.tools. Sending the order would replace it, so the order stays on this phone.")
+        // the order rides in the fmc.tools loader: sending it replaces the watch's loader, which is what an update does
+        // to an older one, and would remove one installed from a file. Neither happens without the owner's update.
+        if let mine = state.loader, let store = parseHeader(loader), mine.size != store.size {
+            status = String(localized: "The App Loader on the watch isn't the one on fmc.tools: it is older, or one installed from a file. Update it under Watch, Firmware, and the order goes with it.")
             DevLog.shared.log("app order held: watch loader \(mine.size) B, fmc.tools loader \(store.size) B")
             return
         }
+        let order = names, shipment = Shipment(watch: self.watch ?? "", order: order)
         do {
-            try await FirmwareModel.install(try ordered(loader)) { _ in }
-            DevLog.shared.log("app order sent: \(names.joined(separator: ", "))")
-            unsent = false
-            status = nil
+            try await FirmwareModel.install(try setOrder(loader, names: Array(order.prefix(orderCapacity(loader))))) { _ in }
+            DevLog.shared.log("app order sent: \(order.joined(separator: ", "))")
+            sent(shipment)
             await watch.check()
         } catch InstallError.busy {
             // the menu holds the loader while it is open; tried again on the next read of the watch
@@ -519,9 +569,16 @@ struct AppsTab: View {
         await install(name, title: name, slug: nil, watch, page: file.page) { file.package }
     }
 
+    /// A package the phone made itself (Ringtone's, with the owner's sound in it): installs as a store package does.
+    /// false when it didn't, with `error` saying why.
+    func installPackage(_ package: Data, name: String, title: String, _ watch: WatchModel) async -> Bool {
+        await install(name, title: title, slug: nil, watch) { package }
+    }
+
+    @discardableResult
     private func install(_ name: String, title: String, slug: String?, _ watch: WatchModel, page: String? = nil,
-                         fetch: () async throws -> Data) async {
-        guard progress[name] == nil else { return }
+                         fetch: () async throws -> Data) async -> Bool {
+        guard progress[name] == nil else { return false }
         progress[name] = 0
         defer { progress[name] = nil }
         let failed = String(localized: "Couldn't install \(title)")
@@ -534,7 +591,7 @@ struct AppsTab: View {
             } else {
                 error = Failure(title: failed, message: String(localized: "Couldn't connect to the watch. Keep it next to the phone, then try again."), retry: retry)
             }
-            return
+            return false
         }
         do {
             let pkg = try await fetch()
@@ -543,22 +600,22 @@ struct AppsTab: View {
             if loader.figos {
                 guard figosApp else {
                     error = Failure(title: failed, message: String(localized: "Your watch runs figOS, which takes figOS apps only. \(title) is an app for the App Loader."))
-                    return
+                    return false
                 }
                 let id = try await FirmwareModel.installFigos(pkg) { p in Task { @MainActor in self.progress[name] = p } }
                 DevLog.shared.log("\(id) installed on figOS")
                 if let slug { Analytics.track("app_installed", ["app": slug]) }
                 await watch.check()
-                return
+                return true
             }
             guard !figosApp else {
                 error = Failure(title: failed, message: String(localized: "\(title) needs the figOS firmware on the watch."))
-                return
+                return false
             }
             // as wp2apps install and the loader: an app for another watch only doesn't go on this one
             guard packageDevices(pkg).contains(watch.device) else {
                 error = Failure(title: failed, message: String(localized: "\(title) is made for another watch model and can't run on this one."))
-                return
+                return false
             }
             try await FirmwareModel.install(pkg, expectedWatch: watchID) { p in Task { @MainActor in self.progress[name] = p } }
             if let header = parseHeader(pkg), header.kind == 0 {
@@ -567,6 +624,7 @@ struct AppsTab: View {
             DevLog.shared.log("\(name) installed")
             if let slug { Analytics.track("app_installed", ["app": slug]) }
             await watch.check()
+            return true
         } catch InstallError.busy {
             error = Failure(title: failed, message: String(localized: "\(title) or the Apps menu is open on the watch. Go back to the watch face, then try again."), retry: retry)
         } catch InstallError.noFreeSlot(let slots) {
@@ -583,6 +641,7 @@ struct AppsTab: View {
         } catch {
             self.error = Failure(title: failed, message: error.localizedDescription, retry: retry)
         }
+        return false
     }
 }
 
@@ -700,7 +759,7 @@ struct AppsView: View {
                     } else {
                         if query.isEmpty, !editMode.isEditing { hero(loader, all) }
                         if !editMode.isEditing { requests }
-                        installed(apps)
+                        installed(apps, every: all)
                     }
                 }
                 .coordinateSpace(name: "appsList")
@@ -968,17 +1027,33 @@ struct AppsView: View {
 
     // MARK: The lists
 
-    @ViewBuilder private func installed(_ apps: [WatchApp]) -> some View {
+    /// `apps`: the installed apps a search shows; `every`: all of them, for the order.
+    @ViewBuilder private func installed(_ apps: [WatchApp], every: [WatchApp]) -> some View {
         let on = AppOrder.shared.sorted(apps.filter { $0.slot != nil })
         let updates = on.filter { $0.update != nil }, current = on.filter { $0.update == nil }
+        if !editMode.isEditing, AppOrder.shared.sending || AppOrder.shared.status != nil {
+            // the order's state, wherever the lists below are
+            Section {
+                if AppOrder.shared.sending {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Sending the order to the watch").foregroundStyle(.secondary)
+                    }
+                } else if let s = AppOrder.shared.status {
+                    Label(s, systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("App order")
+            }
+        }
         if editMode.isEditing {
-            // one list while editing: the order is of every app on the watch
+            // one list while editing: the order is of every app on the watch; a search shows some of them, and a
+            // drag moves those among their own places
             Section {
                 ForEach(on) { row($0) }
                     .onMove { from, to in
-                        var names = on.map(\.name)
-                        names.move(fromOffsets: from, toOffset: to)
-                        AppOrder.shared.set(names)
+                        let all = AppOrder.shared.sorted(every.filter { $0.slot != nil }).map(\.name)
+                        AppOrder.shared.set(reorder(all, shown: on.map(\.name), from: from, to: to))
                     }
             } footer: {
                 Text("Drag to set the order of the Apps menu on the watch. It goes to the watch inside the App Loader (about 54 KB) when you tap Done.")
@@ -998,9 +1073,7 @@ struct AppsView: View {
             } header: {
                 Text("On the watch")
             } footer: {
-                if AppOrder.shared.sending { Text("Sending the order to the watch…") }
-                else if let s = AppOrder.shared.status { Text(s) }
-                else if watch.listedLoader?.figos == true { Text("Swipe left to delete.") }
+                if watch.listedLoader?.figos == true { Text("Swipe left to delete.") }
                 else if on.count > 1 { Text("Swipe left to delete. Edit sets the order of the Apps menu.") }
             }
         }
@@ -1138,7 +1211,10 @@ struct AppView: View {
                 Section("Information") {
                     LabeledContent("Category", value: listing.catalog.category.title)
                     LabeledContent("Companion", value: listing.catalog.companion.title)
-                    if let url = listing.catalog.companionURL.flatMap(URL.init(string:)) {
+                    // Vela Nav's companion on Android is Vela; on iPhone this app's Directions tab drives it
+                    if name == Navigator.package {
+                        LabeledContent("On iPhone", value: String(localized: "Directions tab"))
+                    } else if let url = listing.catalog.companionURL.flatMap(URL.init(string:)) {
                         Link(destination: url) { LabeledContent("Get the Companion") { Image(systemName: "arrow.up.right.square") } }
                     }
                     if !listing.author.isEmpty { LabeledContent("Developer", value: listing.author) }
@@ -1262,13 +1338,13 @@ struct AppView: View {
                             }
                         }
                     }
-                    if caps.contains("calendar") || caps.contains("notifications") {
+                    if caps.contains("calendar") || caps.contains("notifications") || caps.contains("home") {
                         Toggle(isOn: Binding(get: { perms.showText(name) }, set: { perms.setShowText(name, $0) })) {
                             HStack(spacing: 12) {
                                 SettingsIcon(symbol: "text.bubble.fill", color: .gray)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text("Show text on the watch")
-                                    Text("Calendar titles and notification text").font(.footnote).foregroundStyle(.secondary)
+                                    Text("Calendar titles, notification text and Home names").font(.footnote).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -1337,6 +1413,8 @@ struct AppView: View {
         case "transcription": String(localized: "Speech transcription")
         case "hosted": String(localized: "Allow audio uploads to your speech provider")
         case "documents": String(localized: "Documents folder")
+        case "home": String(localized: "Home")
+        case "home.secure": String(localized: "Locks, Garage Doors, Doors and Windows")
         default: cap.hasPrefix("http:") ? String(cap.dropFirst(5)) : cap
         }
     }
@@ -1351,6 +1429,8 @@ struct AppView: View {
         case "notify": "app.badge.fill"
         case "transcription", "hosted": "waveform"
         case "documents": "folder.fill"
+        case "home": "house.fill"
+        case "home.secure": "lock.fill"
         default: "globe"
         }
     }
@@ -1358,7 +1438,7 @@ struct AppView: View {
     static func color(_ cap: String) -> Color {
         switch cap {
         case "calendar", "notifications": .red
-        case "notify": .orange
+        case "notify", "home", "home.secure": .orange
         case "location", "reminders": .blue
         case "weather": .cyan
         case "transcription", "hosted": .purple

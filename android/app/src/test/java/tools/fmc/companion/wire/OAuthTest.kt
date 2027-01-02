@@ -59,7 +59,13 @@ class OAuthTest {
 
     @Test
     fun pageRequests() {
-        assertEquals("ha.example.net", settingsCall("POST", "https://HA.example.net/api/template", "{}")?.host)
+        assertEquals("ha.example.net", settingsCall("POST", "https://HA.example.net/api/template", "{}")?.first?.host)
+        val listed = settingsCall("GET", "https://ha.example.net/api/states#keep=entity_id,attributes.friendly_name", "")
+        assertEquals("https://ha.example.net/api/states", listed?.first?.url, "the cut is the phone's, not the host's")
+        assertEquals(listOf("entity_id", "attributes.friendly_name"), listed?.second)
+        assertNull(settingsCall("GET", "https://ha.example.net/api/states#keep=a..b", ""))
+        assertEquals("2001:db8::1", settingsCall("GET", "https://[2001:db8::1]:8123/api/states", "")?.first?.host)
+        assertEquals("my_ha.local", settingsCall("GET", "https://my_ha.local:8123/api/states", "")?.first?.host)
         assertNotNull(settingsCall("GET", "https://a.b/" + "x".repeat(300), ""))
         for ((m, u, b) in listOf(Triple("GET", "https://a.b", "x"), Triple("HEAD", "https://a.b", ""), Triple("GET", "http://a.b", ""), Triple("GET", "a.b", "")))
             assertNull(settingsCall(m, u, b), "$m $u")

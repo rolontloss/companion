@@ -62,6 +62,7 @@ import WireKit
         case "notify": true
         case "transcription", "hosted": true // speech permission or guarded Hosted key checked in transcribe
         case "documents": true // folder selection checked in Documents
+        case "home", "home.secure": HomeService.shared.authorized
         default: cap.hasPrefix("http:")
         }
     }
@@ -83,11 +84,23 @@ import WireKit
             if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
                 _ = await requestSpeechAuthorization()
             }
+        case "home", "home.secure":
+            HomeService.shared.start()
         default: break
         }
     }
 
     // MARK: services
+
+    func homeRooms() async throws -> (HomeState, [HomeRoom]) { try await HomeService.shared.rooms() }
+    func homeControls(room: UInt16) async throws -> (HomeState, [HomeControl]) { try await HomeService.shared.controls(room: room) }
+    func homeScenes() async throws -> (HomeState, [HomeScene]) { try await HomeService.shared.scenes() }
+    func homeControl(_ id: UInt16) -> HomeControl? { HomeService.shared.control(id) }
+    func homeScene(_ id: UInt16) -> HomeScene? { HomeService.shared.scene(id) }
+    func homeSet(_ id: UInt16, _ write: HomeWrite, package: String) async throws -> (HomeState, HomeControl) {
+        try await HomeService.shared.set(id, write, package: package)
+    }
+    func homeRun(_ id: UInt16, package: String) async throws -> HomeState { try await HomeService.shared.run(id, package: package) }
 
     func calendar(fromDay: Int, days: Int) async throws -> [CalendarEvent] {
         let cal = Calendar.current, now = Date.now
@@ -200,23 +213,21 @@ import WireKit
     }
 
     /// With the user's headers for (package, host) and its cookie jar; neither goes to the watch or the log.
+    /// `limit`: the longest body (`httpBodyMax` for the watch, more before a `#keep=` cut or for a settings page).
     /// ponytail: cookies set on a redirect's own response are not kept.
-    func http(_ call: HTTPCall, package: String) async throws -> (code: Int, body: Data) {
-        try await http(call, package: package, limit: httpBodyMax)
-    }
-
-    /// `limit`: the longest body, what the watch takes unless a settings page asks.
     func http(_ call: HTTPCall, package: String, limit: Int) async throws -> (code: Int, body: Data) {
         let bearer = try await Logins.shared.bearer(package, call.host)
-        var req = URLRequest(url: call.url, timeoutInterval: 6)
+        let user = Permissions.shared.headers(package, call.host)
+        guard let filled = withSecrets(call, user) else { throw RPCStatus.badRequest }
+        var req = URLRequest(url: filled.url, timeoutInterval: 6)
         req.httpMethod = call.method
         req.setValue("FMC-Companion", forHTTPHeaderField: "User-Agent")
-        if !call.body.isEmpty { req.httpBody = call.body }
-        for h in requestHeaders(Permissions.shared.headers(package, call.host), body: call.body) {
+        if !filled.body.isEmpty { req.httpBody = filled.body }
+        for h in requestHeaders(user, body: call.body) {
             req.setValue(h.value, forHTTPHeaderField: h.name)
         }
         if let bearer { req.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization") }
-        let key = "\(package)|\(call.host)", path = call.url.path.isEmpty ? "/" : call.url.path
+        let key = "\(package)|\(call.host)", path = filled.url.path.isEmpty ? "/" : filled.url.path
         let jar = (cookies[key] ?? []).filter { ($0.expiresDate ?? .distantFuture) > .now && path.hasPrefix($0.path) }
         for (k, v) in HTTPCookie.requestHeaderFields(with: jar) { req.setValue(v, forHTTPHeaderField: k) }
         let r = try await withDeadline(.seconds(6)) { [req] in

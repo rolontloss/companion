@@ -6,6 +6,10 @@ import Foundation
 
 public enum RPCStatus: UInt8, Error, Sendable {
     case ok = 0, badRequest, denied, unavailable, ask, tooLarge, conflict, notFound
+    /// Home: only with the companion on screen; a write waits for a tap on the phone's notification.
+    case openPhone
+    /// Home: a write went out and no word came back in time.
+    case unknown
 }
 
 public enum RPCMethod {
@@ -20,6 +24,8 @@ public enum RPCMethod {
     public static let jobSet: UInt8 = 0x90, jobDelete: UInt8 = 0x91
     public static let docList: UInt8 = 0xA0, docRead: UInt8 = 0xA1, docCreate: UInt8 = 0xA2
     public static let docWrite: UInt8 = 0xA3, docAppend: UInt8 = 0xA4, docDelete: UInt8 = 0xA5
+    public static let homeRooms: UInt8 = 0xB0, homeControls: UInt8 = 0xB1, homeScenes: UInt8 = 0xB2
+    public static let homeSet: UInt8 = 0xB3, homeScene: UInt8 = 0xB4
     /// No cap: in `caps` always, after the others.
     public static let free: [UInt8] = [storageGet, storagePut, storageDelete, battery, jobSet, jobDelete]
     /// Methods whose request comes in parts (`index ‖ total ‖ chunk`).
@@ -319,15 +325,20 @@ func httpsURL(_ d: Data) -> URL? {
     return url
 }
 
-/// The joined `http.request` payload, `method:u8 ‖ url_len:u8 ‖ url ‖ body`; nil: unknown method, not https, a
-/// url past the end, GET with a body.
-public func parseHTTPCall(_ d: Data) -> HTTPCall? {
+/// The joined `http.request` payload, `method:u8 ‖ url_len:u8 ‖ url ‖ body`, as sent; nil: unknown method, a url
+/// past the end, GET with a body.
+public func splitHTTPCall(_ d: Data) -> (method: String, url: Data, body: Data)? {
     let b = [UInt8](d)
-    guard b.count >= 2, Int(b[0]) < HTTPCall.methods.count, b.count >= 2 + Int(b[1]),
-          let url = httpsURL(Data(b[2..<2 + Int(b[1])])) else { return nil }
+    guard b.count >= 2, Int(b[0]) < HTTPCall.methods.count, b.count >= 2 + Int(b[1]) else { return nil }
     let body = Data(b[(2 + Int(b[1]))...])
     guard b[0] != 0 || body.isEmpty else { return nil }
-    return HTTPCall(method: HTTPCall.methods[Int(b[0])], url: url, body: body)
+    return (HTTPCall.methods[Int(b[0])], Data(b[2..<2 + Int(b[1])]), body)
+}
+
+/// `splitHTTPCall` with an https address; nil also for anything else (a job's request has no phone-only values).
+public func parseHTTPCall(_ d: Data) -> HTTPCall? {
+    guard let p = splitHTTPCall(d), let url = httpsURL(p.url) else { return nil }
+    return HTTPCall(method: p.method, url: url, body: p.body)
 }
 
 /// A header the user set for a watch app's requests to one host.
@@ -339,10 +350,27 @@ public struct HTTPHeader: Codable, Hashable, Sendable {
 /// The user's headers, plus `Content-Type: application/json` for a body that starts with `{` or `[` when they set
 /// none.
 public func requestHeaders(_ user: [HTTPHeader], body: Data) -> [HTTPHeader] {
-    let named = user.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+    let named = user.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty && !$0.name.hasPrefix("$") }
     guard let first = body.first, first == UInt8(ascii: "{") || first == UInt8(ascii: "["),
           !named.contains(where: { $0.name.lowercased() == "content-type" }) else { return named }
     return named + [HTTPHeader(name: "Content-Type", value: "application/json")]
+}
+
+/// `call` with each of the host's secrets (rows named `$name`, `settingsSecret`) in place of `$name$`: percent-encoded
+/// in the address, as is in the body. A watch app writes `key=$key$` and never holds the key, which stays on the
+/// phone. Only the secrets saved for the call's own host are used. nil: the filled address goes to another host.
+public func withSecrets(_ call: HTTPCall, _ user: [HTTPHeader]) -> HTTPCall? {
+    let secrets = user.filter { $0.name.count > 1 && $0.name.hasPrefix("$") }
+    guard !secrets.isEmpty else { return call }
+    let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    var url = call.url.absoluteString, body = call.body.isEmpty ? nil : String(data: call.body, encoding: .utf8)
+    for s in secrets {
+        let mark = s.name + "$"
+        url = url.replacingOccurrences(of: mark, with: s.value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")
+        body = body?.replacingOccurrences(of: mark, with: s.value)
+    }
+    guard let u = URL(string: url), u.host?.lowercased() == call.host else { return nil }
+    return HTTPCall(method: call.method, url: u, body: body.map { Data($0.utf8) } ?? call.body)
 }
 
 /// Joins the parts of `http.request` (`index:u8 ‖ total:u8 ‖ chunk`), one open request per package.
@@ -446,8 +474,9 @@ public func notificationRecord(_ n: PhoneNotification, show: Bool) -> Data {
     func calendar(fromDay: Int, days: Int) async throws -> [CalendarEvent]
     func location() async throws -> LocationFix
     func weather() async throws -> (now: WeatherNow, hours: WeatherHours?, days: [WeatherDay])
-    /// http.get and http.request, with the user's headers and the cookie jar of (package, host).
-    func http(_ call: HTTPCall, package: String) async throws -> (code: Int, body: Data)
+    /// http.get and http.request, with the user's headers and the cookie jar of (package, host); TOO_LARGE for a body
+    /// over `limit`.
+    func http(_ call: HTTPCall, package: String, limit: Int) async throws -> (code: Int, body: Data)
     /// audio.transcribe finalization: on-device recognition first, Hosted only when enabled and allowed; DENIED
     /// without a usable provider. The WAV stays in memory and is never written to disk.
     func transcribe(_ package: String, wav: Data) async throws -> String
@@ -469,6 +498,31 @@ public func notificationRecord(_ n: PhoneNotification, show: Bool) -> Data {
     /// job.set: keeps it (replacing the package's job with that id) for the scheduler.
     func saveJob(_ package: String, _ job: RefreshJob)
     func deleteJob(_ package: String, _ id: Int)
+    /// Home (iOS): the primary home's rooms with a control, the controls of one, its scenes. OPEN_PHONE when
+    /// nothing is loaded and the companion isn't on screen.
+    func homeRooms() async throws -> (HomeState, [HomeRoom])
+    func homeControls(room: UInt16) async throws -> (HomeState, [HomeControl])
+    func homeScenes() async throws -> (HomeState, [HomeScene])
+    /// What the dispatcher checks before a write: is it there, is it secure. nil: no such id.
+    func homeControl(_ id: UInt16) -> HomeControl?
+    func homeScene(_ id: UInt16) -> HomeScene?
+    /// The write, and the control as it is after it. OPEN_PHONE (a notification does it on a tap), UNAVAILABLE (it
+    /// didn't happen), UNKNOWN (no answer in 5 s).
+    func homeSet(_ id: UInt16, _ write: HomeWrite, package: String) async throws -> (HomeState, HomeControl)
+    func homeRun(_ id: UInt16, package: String) async throws -> HomeState
+}
+
+/// A phone without Home (Android's port, tests): every Home method is UNAVAILABLE.
+public extension RPCHost {
+    func homeRooms() async throws -> (HomeState, [HomeRoom]) { throw RPCStatus.unavailable }
+    func homeControls(room: UInt16) async throws -> (HomeState, [HomeControl]) { throw RPCStatus.unavailable }
+    func homeScenes() async throws -> (HomeState, [HomeScene]) { throw RPCStatus.unavailable }
+    func homeControl(_ id: UInt16) -> HomeControl? { nil }
+    func homeScene(_ id: UInt16) -> HomeScene? { nil }
+    func homeSet(_ id: UInt16, _ write: HomeWrite, package: String) async throws -> (HomeState, HomeControl) {
+        throw RPCStatus.unavailable
+    }
+    func homeRun(_ id: UInt16, package: String) async throws -> HomeState { throw RPCStatus.unavailable }
 }
 
 public extension RPCHost {
@@ -532,6 +586,9 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         if on("notify") { ids.append(RPCMethod.notify) }
         if on("transcription") { ids.append(RPCMethod.audio) }
         if on("documents") { ids += Array(RPCMethod.docList...RPCMethod.docDelete) }
+        if on("home") {
+            ids += [RPCMethod.homeRooms, RPCMethod.homeControls, RPCMethod.homeScenes, RPCMethod.homeSet, RPCMethod.homeScene]
+        }
         ids += RPCMethod.free
         return ids.isEmpty ? [] : [Data(ids)]
     case RPCMethod.calendar:
@@ -572,18 +629,20 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         let w = try await host.weather()
         return [weatherRecord(w.now)] + [w.hours.flatMap { weatherRecord($0, limit: hours) }].compactMap { $0 }
             + w.days.prefix(min(days, 7)).map { weatherRecord($0) }
-    case RPCMethod.http:
-        guard args.count <= 123, let url = httpsURL(args) else { throw RPCStatus.badRequest }
-        let call = HTTPCall(method: "GET", url: url)
-        try permit("http:\(call.host)")
-        let r = try await host.http(call, package: package)
-        return try httpRecords(code: r.code, body: r.body)
-    case RPCMethod.httpRequest:
-        guard let joined = try host.state.parts.add(package, id: id, method: method, args: args) else { return nil }
-        guard let call = parseHTTPCall(joined) else { throw RPCStatus.badRequest }
-        try permit("http:\(call.host)")
-        let r = try await host.http(call, package: package)
-        return try httpRecords(code: r.code, body: r.body)
+    case RPCMethod.http, RPCMethod.httpRequest:
+        let sent: (method: String, url: Data, body: Data)
+        if method == RPCMethod.http {
+            guard args.count <= 123 else { throw RPCStatus.badRequest }
+            sent = ("GET", args, Data())
+        } else {
+            guard let joined = try host.state.parts.add(package, id: id, method: method, args: args) else { return nil }
+            guard let p = splitHTTPCall(joined) else { throw RPCStatus.badRequest }
+            sent = p
+        }
+        let p = try phoneOnlyCall(method: sent.method, url: sent.url, body: sent.body) { host.state.storage.get(package, $0) }
+        try permit("http:\(p.call.host)")
+        let r = try await host.http(p.call, package: package, limit: p.downloadMax)
+        return try httpRecords(code: r.code, body: p.reply(r.body))
     case RPCMethod.audio:
         let audio = host.state.audio
         guard let step = a.first else { throw RPCStatus.badRequest }
@@ -649,7 +708,7 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         try permit("documents")
         return try await host.documents(package, method, joined)
     case RPCMethod.storageGet:
-        let key = try storageKey(args)
+        let key = try watchStorageKey(args)
         host.state.storage.noteRead(package, key)
         guard let value = host.state.storage.get(package, key) else { return [] }
         return valueRecords(value)
@@ -657,12 +716,12 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         guard let joined = try host.state.parts.add(package, id: id, method: method, args: args) else { return nil }
         let j = [UInt8](joined)
         guard let n = j.first, j.count >= 1 + Int(n) else { throw RPCStatus.badRequest }
-        let key = try storageKey(Data(j[1..<1 + Int(n)]))
+        let key = try watchStorageKey(Data(j[1..<1 + Int(n)]))
         try host.state.storage.put(package, key, Data(j[(1 + Int(n))...]))
         host.state.storage.noteWritten(package, key)
         return []
     case RPCMethod.storageDelete:
-        host.state.storage.delete(package, try storageKey(args))
+        host.state.storage.delete(package, try watchStorageKey(args))
         return []
     case RPCMethod.jobSet:
         guard let joined = try host.state.parts.add(package, id: id, method: method, args: args) else { return nil }
@@ -674,6 +733,45 @@ public func answer(_ message: Data, package: String?, host: any RPCHost,
         guard a.count == 1 else { throw RPCStatus.badRequest }
         host.deleteJob(package, Int(a[0]))
         return []
+    case RPCMethod.homeRooms:
+        guard a.isEmpty else { throw RPCStatus.badRequest }
+        try permit("home")
+        let show = host.showText(package), (st, rooms) = try await host.homeRooms()
+        return homeAnswer(st, hidden: !show, rooms.map { homeRoomRecord($0, show: show) })
+    case RPCMethod.homeControls:
+        guard a.count == 2 else { throw RPCStatus.badRequest }
+        try permit("home")
+        let show = host.showText(package), (st, controls) = try await host.homeControls(room: args.le(UInt16.self, at: 0))
+        return homeAnswer(st, hidden: !show, controls.map { homeControlRecord($0, show: show) })
+    case RPCMethod.homeScenes:
+        guard a.isEmpty else { throw RPCStatus.badRequest }
+        try permit("home")
+        let show = host.showText(package), (st, scenes) = try await host.homeScenes()
+        return homeAnswer(st, hidden: !show, scenes.map { homeSceneRecord($0, show: show) })
+    case RPCMethod.homeSet:
+        guard let (cid, write, confirm) = parseHomeSet(args) else { throw RPCStatus.badRequest }
+        try permit("home")
+        guard let c = host.homeControl(cid) else { throw RPCStatus.badRequest }
+        switch write {
+        case .power: guard c.switchable else { throw RPCStatus.badRequest }
+        case .level: guard c.level != nil else { throw RPCStatus.badRequest }
+        }
+        if c.secure {
+            guard confirm else { throw RPCStatus.badRequest }
+            try permit("home.secure")
+        }
+        let show = host.showText(package), (st, after) = try await host.homeSet(cid, write, package: package)
+        return homeAnswer(st, hidden: !show, [homeControlRecord(after, show: show)])
+    case RPCMethod.homeScene:
+        guard let (sid, confirm) = parseHomeScene(args) else { throw RPCStatus.badRequest }
+        try permit("home")
+        guard let scene = host.homeScene(sid) else { throw RPCStatus.badRequest }
+        if scene.secure {
+            guard confirm else { throw RPCStatus.badRequest }
+            try permit("home.secure")
+        }
+        let st = try await host.homeRun(sid, package: package)
+        return homeAnswer(st, hidden: !host.showText(package), [])
     case RPCMethod.media, RPCMethod.mediaControl:
         // iOS can't read or drive other apps' players (docs/miniapp-rpc.md)
         throw RPCStatus.unavailable
@@ -756,7 +854,7 @@ public func parseJob(_ d: Data) -> RefreshJob? {
     switch job.kind {
     case .http:
         guard let call = parseHTTPCall(job.spec) else { throw RPCStatus.badRequest }
-        let r = try await host.http(call, package: package)
+        let r = try await host.http(call, package: package, limit: httpBodyMax)
         return try httpRecords(code: r.code, body: r.body)
     case .weather: return try await run(0, RPCMethod.weather, job.spec, package: package, host: host) ?? []
     case .calendar: return try await run(0, RPCMethod.calendar, job.spec, package: package, host: host) ?? []
