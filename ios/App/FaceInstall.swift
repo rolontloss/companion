@@ -107,7 +107,21 @@ enum FaceInstall {
     /// it pops up on the watch), then `body`. `before` sees the link before anything is sent: it can still refuse.
     @MainActor static func session<T>(bind: Bool = true, before: @MainActor (BLELink) async throws -> Void = { _ in },
                                       _ body: (StockSession, BLELink) async throws -> T) async throws -> T {
-        // the stock session binds the watch: the RPC listener waits it out
+        try await connected { link in
+            try await before(link)
+            return try await body(stockSession(link, bind: bind), link)
+        }
+    }
+
+    /// `session` on a link `connected` already holds.
+    @MainActor static func session<T>(bind: Bool, on link: BLELink,
+                                      _ body: (StockSession, BLELink) async throws -> T) async throws -> T {
+        try await body(stockSession(link, bind: bind), link)
+    }
+
+    /// A link of its own to the watch for `body`, the RPC listener paused meanwhile (a stock session binds the watch,
+    /// and replies carry no request id).
+    @MainActor static func connected<T>(_ body: @MainActor (BLELink) async throws -> T) async throws -> T {
         RPCListener.shared.stop()
         defer { RPCListener.shared.resume() }
         let link = BLELink()
@@ -118,7 +132,11 @@ enum FaceInstall {
         }
         try await link.connect(scan: true)
         watchdog.cancel()
-        try await before(link)
+        return try await body(link)
+    }
+
+    /// The stock session on `link` (see `session`).
+    @MainActor private static func stockSession(_ link: BLELink, bind: Bool) async throws -> StockSession {
         let watch = link.watchID?.uuidString ?? ""
         var secret = Keychain.get("k-\(watch)")
         if secret == nil {
@@ -135,7 +153,7 @@ enum FaceInstall {
             let k1 = try await session.pair(secret: Data(hex: secret ?? "") ?? Data())
             Keychain.set("stock-\(watch)", k1.map { String(format: "%02x", $0) }.joined())
         }
-        return try await body(session, link)
+        return session
     }
 
     /// What the Watch tab shows and `knownFull` goes by. nil: the watch didn't say, the last read stays.
