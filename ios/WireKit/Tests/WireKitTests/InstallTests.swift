@@ -81,7 +81,8 @@ let header = hex(pkg.info_reply_hex).dropFirst()
 
 @Test func stubEightHasSixteenSlots() async throws {
     #expect([1, 7, 8, 28, 29].map { appSlots(stub: $0, model: modelWp2) } == [8, 8, 16, 16, 24])
-    #expect([7, 8, 25, 26].map { appSlots(stub: $0, model: modelWp3) } == [8, 16, 16, 24])
+    #expect([7, 8, 25, 26, 70, 71, 72].map { appSlots(stub: $0, model: modelWp3) } == [8, 16, 16, 24, 24, 128, 128])
+    #expect([70, 71, 72].map { appSlots(stub: $0, model: modelWp2) } == [24, 24, 24])
     let f = FakeInstaller()
     f.stub = Data([0, 8, 0, 0, 0, 4])
     for i in 0..<8 {

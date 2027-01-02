@@ -5,9 +5,17 @@ package tools.fmc.companion.wire
 
 const val LOADER_SLOT = 0xFF
 
+/** The first Watch 3 Pro stub that takes app slots 24..127 (cmf-watch-sdk docs/abi-1.4.md, "128 app slots"). */
+const val SLOTS_128_STUB = 71L
+
 /** App slots on the watch, 0..n-1: 8 before stub 8, 16 from it, 24 from stub 29 on a Watch Pro 2 and stub 26 on a
- *  Watch 3 Pro (cmf-watch-sdk src/wp2apps/install.py `slots`). */
-fun appSlots(stub: Long, model: Int): Int = if (stub >= (if (model == MODEL_WP3) 26 else 29)) 24 else if (stub >= 8) 16 else 8
+ *  Watch 3 Pro, 128 from stub 71 on a Watch 3 Pro (cmf-watch-sdk src/wp2apps/install.py `slots`). */
+fun appSlots(stub: Long, model: Int): Int = when {
+    model == MODEL_WP3 && stub >= SLOTS_128_STUB -> 128
+    stub >= (if (model == MODEL_WP3) 26 else 29) -> 24
+    stub >= 8 -> 16
+    else -> 8
+}
 
 /** The stub's release from INFO on 0xFE; 1 when the reply doesn't say. */
 suspend fun stubVersion(s: Requester): Long = stubInfo(s).version
@@ -147,10 +155,18 @@ private fun orderTables(pkg: ByteArray): List<Int> {
     return (HEADER_SIZE..pkg.size - magic.size).filter { pkg.has(magic, it) }
 }
 
-/** Fields of the table at [t]: 24 when `ORDEREND` follows that many, else 16 (cmf-watch-sdk docs/app-order.md). */
-private fun orderFields(pkg: ByteArray, t: Int) = if (pkg.has("ORDEREND".toByteArray(), t + 24 * 24)) 24 else 16
+/** Fields of the table at [t]: 128 or 24 when `ORDEREND` follows that many, else 16 (cmf-watch-sdk docs/app-order.md). */
+private fun orderFields(pkg: ByteArray, t: Int): Int {
+    val end = "ORDEREND".toByteArray()
+    return when {
+        pkg.has(end, t + 128 * 24) -> 128
+        pkg.has(end, t + 24 * 24) -> 24
+        else -> 16
+    }
+}
 
-/** How many names the loader package's order table takes: 24 in a loader for 24 app slots, else 16. */
+/** How many names the loader package's order table takes: 128 in a Watch 3 Pro loader for 128 app slots, 24 in a
+ *  loader for 24, else 16. */
 fun orderCapacity(pkg: ByteArray): Int = orderTables(pkg).firstOrNull()?.let { orderFields(pkg, it + 8) } ?: 16
 
 /**

@@ -321,7 +321,7 @@ private class Tiles(val context: Context, val model: WidgetsModel, val loader: L
     fun appTitle(slot: Int) = app(slot)?.let { StoreApps.listing(it)?.name ?: it } ?: str(R.string.widget_app_slot, slot + 1)
 
     /** The app slot whose page this view is. */
-    fun pageSlot(view: Int) = (view - format.pageView).takeIf { it in 0 until 24 }
+    fun pageSlot(view: Int) = (view - format.pageView).takeIf { it in 0 until (loader?.slots ?: 24) }
 
     fun title(w: CardWidget) = when {
         w.id == format.appWidget && w.param == 0 -> str(R.string.apps)

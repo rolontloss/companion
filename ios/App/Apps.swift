@@ -1117,9 +1117,22 @@ struct SlotBar: View {
     let used: Int, total: Int
 
     var body: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<total, id: \.self) { i in
-                Capsule().fill(i < used ? Color.fmcAccent : Color.secondary.opacity(0.2)).frame(height: 6)
+        Group {
+            if total > 32 {
+                // 128 ticks don't fit: one bar, filled by the share of slots taken
+                Capsule().fill(Color.secondary.opacity(0.2)).frame(height: 6)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { g in
+                            Capsule().fill(Color.fmcAccent)
+                                .frame(width: g.size.width * CGFloat(min(used, total)) / CGFloat(max(total, 1)))
+                        }
+                    }
+            } else {
+                HStack(spacing: 3) {
+                    ForEach(0..<total, id: \.self) { i in
+                        Capsule().fill(i < used ? Color.fmcAccent : Color.secondary.opacity(0.2)).frame(height: 6)
+                    }
+                }
             }
         }
         .frame(maxWidth: 260)

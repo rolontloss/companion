@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.animation.fadeIn
@@ -765,11 +766,19 @@ private fun AppsHero(model: AppModel, loader: LoaderState?, apps: List<WatchApp>
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         subtitle?.let { Text(it, Modifier.padding(top = 4.dp), color = Fmc.secondary, textAlign = TextAlign.Center) }
         loader?.takeIf { !figos }?.let { l ->
-            // one tick a slot: taken in the accent, free ones faint
-            Row(Modifier.widthIn(max = 260.dp).fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                repeat(l.slots) { i ->
-                    Box(Modifier.weight(1f).height(6.dp).clip(CircleShape)
-                        .background(if (i < l.apps.size) MaterialTheme.colorScheme.primary else Fmc.secondary.copy(alpha = 0.2f)))
+            // one tick a slot: taken in the accent, free ones faint; past 32 slots one bar filled by the share taken
+            if (l.slots > 32) {
+                Box(Modifier.widthIn(max = 260.dp).fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(CircleShape)
+                    .background(Fmc.secondary.copy(alpha = 0.2f))) {
+                    Box(Modifier.fillMaxWidth(l.apps.size.coerceAtMost(l.slots) / l.slots.toFloat()).fillMaxHeight()
+                        .clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                }
+            } else {
+                Row(Modifier.widthIn(max = 260.dp).fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(l.slots) { i ->
+                        Box(Modifier.weight(1f).height(6.dp).clip(CircleShape)
+                            .background(if (i < l.apps.size) MaterialTheme.colorScheme.primary else Fmc.secondary.copy(alpha = 0.2f)))
+                    }
                 }
             }
         }

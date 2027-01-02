@@ -93,7 +93,8 @@ class InstallTest {
 
     @Test fun stubEightHasSixteenSlots() = runBlocking {
         assertEquals(listOf(8, 8, 16, 16, 24), listOf(1L, 7L, 8L, 28L, 29L).map { appSlots(it, MODEL_WP2) })
-        assertEquals(listOf(8, 16, 16, 24), listOf(7L, 8L, 25L, 26L).map { appSlots(it, MODEL_WP3) })
+        assertEquals(listOf(8, 16, 16, 24, 24, 128, 128), listOf(7L, 8L, 25L, 26L, 70L, 71L, 72L).map { appSlots(it, MODEL_WP3) })
+        assertEquals(listOf(24, 24, 24), listOf(70L, 71L, 72L).map { appSlots(it, MODEL_WP2) })
         val f = FakeInstaller().apply { stub = bytes(0, 8, 0, 0, 0, 4) }
         for (i in 0 until 8) f.used[i] = namedHeader('a' + i)
         assertEquals(8, install(f, pkgHex) {}, "the first free slot past 7")

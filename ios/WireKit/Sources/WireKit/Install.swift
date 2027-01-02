@@ -4,10 +4,14 @@ import Foundation
 
 public let loaderSlot = 0xFF
 
+/// The first Watch 3 Pro stub that takes app slots 24…127 (cmf-watch-sdk docs/abi-1.4.md, "128 app slots").
+public let slots128Stub: UInt32 = 71
+
 /// App slots on the watch, 0…n−1: 8 before stub 8, 16 from it, 24 from stub 29 on a Watch Pro 2 and stub 26 on a
-/// Watch 3 Pro (cmf-watch-sdk src/wp2apps/install.py `slots`).
+/// Watch 3 Pro, 128 from stub 71 on a Watch 3 Pro (cmf-watch-sdk src/wp2apps/install.py `slots`).
 public func appSlots(stub: UInt32, model: UInt8) -> Int {
-    stub >= (model == modelWp3 ? 26 : 29) ? 24 : stub >= 8 ? 16 : 8
+    if model == modelWp3 && stub >= slots128Stub { return 128 }
+    return stub >= (model == modelWp3 ? 26 : 29) ? 24 : stub >= 8 ? 16 : 8
 }
 
 /// The stub's release from INFO on 0xFE; 1 when the reply doesn't say.
@@ -206,13 +210,18 @@ private func orderTables(_ p: [UInt8]) -> [Int] {
     return (headerSize...p.count - magic.count).filter { i in p[i] == magic[0] && p[i..<i + magic.count].elementsEqual(magic) }
 }
 
-/// Fields of the table at `t`: 24 when `ORDEREND` follows that many, else 16 (cmf-watch-sdk docs/app-order.md).
+/// Fields of the table at `t`: 128 or 24 when `ORDEREND` follows that many, else 16 (cmf-watch-sdk docs/app-order.md).
 private func orderFields(_ p: [UInt8], at t: Int) -> Int {
-    let end = [UInt8]("ORDEREND".utf8), e = t + 24 * 24
-    return e + end.count <= p.count && p[e..<e + end.count].elementsEqual(end) ? 24 : 16
+    let end = [UInt8]("ORDEREND".utf8)
+    func endsAfter(_ n: Int) -> Bool {
+        let e = t + n * 24
+        return e + end.count <= p.count && p[e..<e + end.count].elementsEqual(end)
+    }
+    return endsAfter(128) ? 128 : endsAfter(24) ? 24 : 16
 }
 
-/// How many names the loader package's order table takes: 24 in a loader for 24 app slots, else 16.
+/// How many names the loader package's order table takes: 128 in a Watch 3 Pro loader for 128 app slots, 24 in a
+/// loader for 24, else 16.
 public func orderCapacity(_ package: Data) -> Int {
     let p = [UInt8](package)
     return orderTables(p).first.map { orderFields(p, at: $0 + 8) } ?? 16
