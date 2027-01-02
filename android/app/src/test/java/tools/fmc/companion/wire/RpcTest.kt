@@ -184,6 +184,22 @@ class RpcTest {
         assertEquals(listOf(auth), requestHeaders(listOf(auth), "a=1".toByteArray()))
         assertEquals(listOf("content-type" to "text/plain"), requestHeaders(listOf("content-type" to "text/plain"), "{}".toByteArray()))
         assertEquals(emptyList(), requestHeaders(listOf(" " to "x"), ByteArray(0)))
+        assertEquals(listOf(auth), requestHeaders(listOf(auth, "\$key" to "k"), ByteArray(0)), "a secret is no header")
+    }
+
+    // The same cases in iOS's rpcSecrets.
+    @Test fun secrets() {
+        val key = "\$key" to "a+b/c="
+        val get = HttpCall("GET", "https://api.example.com/v1/\$key\$/x?key=\$key\$&n=1", "api.example.com")
+        assertEquals("https://api.example.com/v1/a%2Bb%2Fc%3D/x?key=a%2Bb%2Fc%3D&n=1", withSecrets(get, listOf(key))!!.url)
+        val post = HttpCall("POST", "https://api.example.com/q", "api.example.com", "{\"token\":\"\$key\$\"}".toByteArray())
+        assertEquals("{\"token\":\"a+b/c=\"}", String(withSecrets(post, listOf(key))!!.body), "as is in a body")
+        assertEquals(get, withSecrets(get, emptyList()))
+        assertEquals(get, withSecrets(get, listOf("X-Key" to "v")), "headers fill nothing")
+        val other = HttpCall("GET", "https://api.example.com/?k=\$other\$", "api.example.com")
+        assertEquals(other, withSecrets(other, listOf(key)), "an unknown name stays")
+        val moved = HttpCall("GET", "https://\$h\$/x", "\$h\$")
+        assertNull(withSecrets(moved, listOf("\$h" to "evil.example")), "never to another host")
     }
 
     @Test fun notifications() = each("notifications") { t ->

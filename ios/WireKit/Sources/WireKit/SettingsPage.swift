@@ -22,6 +22,7 @@ public func settingsDocument(_ html: String) -> String {
       window.fmc = Object.freeze({
         get: k => call("get", k), set: (k, v) => call("set", k, v ?? ""),
         headers: h => call("headers", h), setHeader: (h, n, v) => call("setHeader", h, n, v ?? ""),
+        secrets: h => call("secrets", h), setSecret: (h, n, v) => call("setSecret", h, n, v ?? ""),
         request: (m, u, b) => call("request", m, u, b ?? ""),
         login: (h, o) => call("login", h, o.authorize, o.token, o.client, o.scope ?? ""), logout: h => call("logout", h),
         haptic: kind => call("haptic", kind),
@@ -71,4 +72,10 @@ public func splitSettings(_ data: Data) -> (package: Data, page: String?)? {
     guard (1...262144).contains(size), start == end || start == boundary,
           let page = String(data: data.dropFirst(start).prefix(size), encoding: .utf8) else { return nil }
     return (Data(data.prefix(start)), page)
+}
+
+/// A secret a page may save: kept with the host's headers as the row `$name`, sent as no header, filled in for
+/// `$name$` (`withSecrets`). The same names and values as `settingsHeader`. nil: refused.
+public func settingsSecret(_ name: String, _ value: String) -> HTTPHeader? {
+    settingsHeader(name, value).map { HTTPHeader(name: "$" + $0.name, value: $0.value) }
 }

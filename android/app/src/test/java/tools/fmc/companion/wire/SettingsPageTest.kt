@@ -25,7 +25,12 @@ class SettingsPageTest {
         for (bad in listOf("", "https://a.b", "a.b/c", "a.b:8123", "a|b")) assertNull(headerHost(bad), bad)
         assertEquals("Authorization" to "Bearer x", settingsHeader("Authorization", "Bearer x"))
         assertNotNull(settingsHeader("X-Key", ""))
-        for ((n, v) in listOf("" to "v", "a b" to "v", "a:" to "v", "a" to "x\r\nHost: y", "a" to "ключ")) assertNull(settingsHeader(n, v), n)
+        for ((n, v) in listOf("" to "v", "a b" to "v", "a:" to "v", "a" to "x\r\nHost: y", "a" to "ключ")) {
+            assertNull(settingsHeader(n, v), n)
+            assertNull(settingsSecret(n, v), n)
+        }
+        assertEquals("\$key" to "abc", settingsSecret("key", "abc"))
+        assertNull(settingsSecret("\$key", "abc"))
     }
 
     @Test
