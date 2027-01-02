@@ -24,7 +24,7 @@ From cmf-watch-sdk (`docs/app-guide.md` §4, `docs/abi-1.4.md`):
   "Personal data".
 - iOS: the companion runs in the background only while woken by BLE (`bluetooth-central`), about 10 s per wake.
   Transcription runs asynchronously. Poll `result` with the operation ID returned by `start`. Whether a notify on the link Nothing X holds wakes the app at all is checked by the
-  DEBUG Wake probe (`ios/App/WakeProbe.swift`) and not yet verified on hardware.
+  DEBUG Wake probe (`ios/App/Settings/WakeProbe.swift`) and not yet verified on hardware.
 
 ## Who is asking
 

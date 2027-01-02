@@ -229,7 +229,7 @@ struct StoreRow: View {
 
 /// The Watch faces tab on a watch with figOS: the store's figOS apps that draw the face, as the catalog shows faces.
 struct FigosFacesView: View {
-    @Environment(WatchModel.self) private var watch
+    @Environment(Watch.self) private var watch
 
     var body: some View {
         let faces = StoreFilter(sort: .newest).apply(WatchApp.figosFaces(watch.listedLoader))
@@ -251,10 +251,10 @@ struct FigosFacesView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Watch faces")
         .task { await StoreApps.shared.load() }
-        .task { if watch.phase == .idle { await watch.check() } }
+        .task { if watch.phase == .idle { await watch.refresh() } }
         .refreshable {
             async let store: () = StoreApps.shared.load(force: true)
-            await watch.check()
+            await watch.refresh()
             await store
         }
     }

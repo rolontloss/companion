@@ -119,3 +119,10 @@ struct ProgressRing: View {
         }
     }
 }
+
+extension View {
+    /// A List row without the card behind it, for content that sits on the page.
+    func plainRow() -> some View {
+        listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+    }
+}

@@ -86,7 +86,7 @@ struct AppRemovalTests {
     @MainActor @Test func figosRefreshNeverTreatsTheListIndexAsANativeSlot() throws {
         let clock = FigosApp(id: "clock", name: "Clock", bytes: 50, version: 1)
         var state = LoaderState(stub: stub, loader: nil, apps: [:], figos: true, figosApps: [clock])
-        let model = WatchModel()
+        let model = Watch.isolated()
         model.didRead(state, from: watch)
         model.phase = .checking
         #expect(model.loader == nil)

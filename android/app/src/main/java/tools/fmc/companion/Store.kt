@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import tools.fmc.companion.wire.AppCategory
 import tools.fmc.companion.wire.AppCompanion
 
-// The Store segment of the Apps tab (ios/App/Store.swift): every app in one list, narrowed in place by the category
+// The Store segment of the Apps tab (ios/App/Apps/Store.swift): every app in one list, narrowed in place by the category
 // chips, the search and the sort menu; before any of that, updates and what's new on top. Categories and companion
 // kinds: wire/AppCatalog.kt, docs/apps.md.
 

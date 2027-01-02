@@ -30,6 +30,16 @@ targets:
       - package: WireKit
       - package: MarkdownUI
       - package: Aptabase
+      - target: SystemWidgets
+        embed: true
+    # A nightly build says what it was built from (BuildInfo.swift) and carries the settings pages of the apps commit
+    # of the same night: FMC_KIT_JSON is the kit's KIT.json, FMC_APPS_DIR the apps checkout. Neither set (a release),
+    # nothing is written.
+    preBuildScripts:
+      - name: Build info and settings pages
+        basedOnDependencyAnalysis: false
+        script: |
+          exec /usr/bin/python3 -I "$SRCROOT/scripts/build-info.py"
     # A store app the phone builds its own package from (Ringtone) can ride in the build until the store has it: put
     # its .wp2app in ios/Bundled (git-ignored). Nothing there, nothing copied.
     postCompileScripts:
@@ -42,11 +52,14 @@ targets:
           exit 0
     # WeatherKit for the miniapp weather service and HomeKit for Home: both capabilities are also enabled for the App ID
     # in Apple Developer
+    # The widgets read the snapshot the app writes (WidgetSnapshot) from a shared keychain group. The app's own group
+    # stays first, so its other keychain items (K, the stock key, tokens) stay its own.
     entitlements:
       path: App/FMCCompanion.entitlements
       properties:
         com.apple.developer.weatherkit: true
         com.apple.developer.homekit: true
+        keychain-access-groups: [$(AppIdentifierPrefix)$(APP_BUNDLE_ID), $(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared]
     info:
       path: App/Info.plist
       properties:
@@ -55,6 +68,9 @@ targets:
         # the private nightly's build sets FMC_DISPLAY_NAME=FMC Nightly
         CFBundleDisplayName: $(FMC_DISPLAY_NAME:default=FMC Companion)
         UILaunchScreen: {}
+        FMCSharedKeychain: $(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared
+        # the install Live Activity (InstallActivity.swift)
+        NSSupportsLiveActivities: true
         UIBackgroundModes: [bluetooth-central, location]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSBluetoothAlwaysUsageDescription: FMC Companion connects to your watch to install watch faces and to read which apps are on it.
@@ -72,14 +88,51 @@ targets:
             CFBundleURLSchemes: [fmc]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tools.fmc.companion
+        # every target follows it: a build under another id (the private nightly's) passes APP_BUNDLE_ID only
+        APP_BUNDLE_ID: tools.fmc.companion
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
         PRODUCT_NAME: FMC Companion
+        # the build-info phase reads the kit and the apps checkout outside the project
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+  # The watch widget and the install Live Activity. App/Shared is compiled into both; no WireKit here.
+  SystemWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SystemWidgets
+      - path: App/Shared
+    entitlements:
+      path: SystemWidgets/SystemWidgets.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared]
+    info:
+      path: SystemWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: $(FMC_DISPLAY_NAME:default=FMC Companion)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        FMCSharedKeychain: $(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        APP_BUNDLE_ID: tools.fmc.companion
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).widgets
+        PRODUCT_NAME: SystemWidgets
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
         SWIFT_EMIT_LOC_STRINGS: YES
   FMCCompanionTests:

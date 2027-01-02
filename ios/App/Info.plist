@@ -31,6 +31,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>FMCSharedKeychain</key>
+	<string>$(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
@@ -39,17 +41,19 @@
 	<string>Watch apps you allow show your upcoming events on the watch.</string>
 	<key>NSHomeKitUsageDescription</key>
 	<string>Watch apps you allow show your Home accessories and scenes on the watch and control them.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Watch apps you allow get the weather and your town, rounded to about 10 km. Directions follow your route while a drive is on, also with the phone locked, to show each turn on the watch.</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<dict>
 		<key>Directions</key>
 		<string>Directions need your precise location to tell you when to turn.</string>
 	</dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Watch apps you allow get the weather and your town, rounded to about 10 km. Directions follow your route while a drive is on, also with the phone locked, to show each turn on the watch.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Watch apps you allow show your reminders on the watch and mark them done.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Watch apps you allow transcribe your voice recordings on this iPhone.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>

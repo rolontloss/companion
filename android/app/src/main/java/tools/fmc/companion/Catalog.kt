@@ -6,7 +6,7 @@ import java.net.URLEncoder
 import org.json.JSONObject
 
 // FMC catalog: PocketBase `watchfaces` at fmc.tools, as fmc_frontend modules/market/model/market.api.ts
-// (loadMarketFx, loadMyFx, loadWatchfaceFx, toggleLikeFx) and ios/App/Catalog.swift.
+// (loadMarketFx, loadMyFx, loadWatchfaceFx, toggleLikeFx) and ios/App/Faces/Catalog.swift.
 //
 // Light on the server and on the phone's data: a list comes in pages of CatalogQuery.PER_PAGE, filtered and sorted by
 // PocketBase, the next page when the grid nears its end. Like counts come from the face's own `likes_count`, the heart

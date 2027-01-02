@@ -8,7 +8,7 @@ says why.
 | | iOS | Android |
 |---|---|---|
 | Wire format, order rules | `WireKit/Pages.swift` | `wire/Pages.kt` |
-| Screen | `App/Pages.swift` | `Pages.kt` |
+| Screen | `App/Watch/Pages.swift` | `Pages.kt` |
 | Vectors | `pages-vectors.json` (`tools/pages-vectors.py`, the SDK's `wp2apps.cards` and `wp2apps.install`) | the same file |
 
 ## What it reads and writes
@@ -26,7 +26,7 @@ says why.
   face last. Save rereads the list first and stops if the watch changed it meanwhile, as Widgets does.
 - **Which apps can have a page.** `INFO` with `[slot, 1]` over K answers the app's header and its `"WP2F"` record;
   the `PAGE` flag (2) means the app declares a page. The screen reads it for every installed app, over K on the same
-  link before the stock session opens (`KLock` on iOS, `kLock` on Android).
+  link before the stock session opens (`WatchSession` on iOS, `kLock` on Android).
 - **Room on stub 69.** The list holds 8 cards in all, shared with the widget screens and the stock screens. A Watch 3 Pro ships
   with 6 (5 stock screens and a widget screen), so 2 pages fit next to them. The screen stops adding at 8 and says so.
 

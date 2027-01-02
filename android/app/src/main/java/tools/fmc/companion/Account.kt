@@ -9,7 +9,7 @@ import org.json.JSONObject
 import tools.fmc.companion.wire.oauthParams
 import tools.fmc.companion.wire.oauthRandom
 
-// FMC login: PocketBase `users` at fmc.tools, as fmc_frontend modules/auth/model/auth.api.ts and ios/App/Account.swift.
+// FMC login: PocketBase `users` at fmc.tools, as fmc_frontend modules/auth/model/auth.api.ts and ios/App/Model/Account.swift.
 // Email and password, plus the OAuth2 providers the server has on (Google). Sign-up stays on the site, but OAuth2
 // creates an account on first use, so the app offers account deletion (Google Play's account deletion rule).
 

@@ -13,7 +13,7 @@ after a lone small one runs off the screen there (seen in the emulator), so the 
 | | iOS | Android |
 |---|---|---|
 | Wire format, layout rules | `WireKit/Cards.swift` | `wire/Cards.kt` |
-| Page, picker | `App/Widgets.swift` | `Widgets.kt` |
+| Page, picker | `App/Watch/WidgetsView.swift` | `Widgets.kt` |
 | Catalog and tile pictures | `ios/App/Widgets/` | the same folder, as assets |
 
 ## The command

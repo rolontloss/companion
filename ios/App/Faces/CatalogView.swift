@@ -258,7 +258,7 @@ struct FaceDetail: View {
     let id: String
     @Environment(Account.self) private var account
     @Environment(Catalog.self) private var catalog
-    @Environment(WatchModel.self) private var watch
+    @Environment(Watch.self) private var watch
     @State private var face: Watchface?
     @State private var error: String?
     /// Install progress: 0…1, nil when idle.

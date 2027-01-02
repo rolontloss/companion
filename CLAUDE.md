@@ -44,11 +44,12 @@ then make both ports pass. Some vectors are generated, not hand-written:
 
 **Connection model.** The app does not pair. It rides the BLE link Nothing X already holds and opens a session with
 the channel key K (cmf-watch-sdk `docs/abi-1.4.md`). Several sessions share that link (RPC listener, watch check),
-and replies carry no request id, so requests go one at a time (`KLock` on iOS). Watch face installs need Nothing X
+and replies carry no request id, so requests go one at a time (`WatchSession` on iOS). Watch face installs need Nothing X
 closed. Android's BLE path is not yet tested on a real watch.
 
 **App layer.** Per platform, roughly parallel files: catalog/store (`Catalog*`), account (`Account`), face install,
 firmware OTA (`Firmware`), watch apps + RPC services (`Apps`, `RPCListener`/`RpcService`,
 `PhoneServices`/`Services`, `Permissions`/`Grants`), BLE link (`BLELink`/`BleLink`), watch state
-(`WatchModel`/`Watch.kt`). Android puts most UI in `Screens.kt`. A feature added on one platform is expected on the
+(`Watch`/`Watch.kt`). Android puts most UI in `Screens.kt`. How the iOS app is put together (feature folders, the
+`Watch` store, the `WatchSession` actor, the SwiftData cache, widgets and intents) and the standard it follows: `ios/DESIGN.md`. A feature added on one platform is expected on the
 other.

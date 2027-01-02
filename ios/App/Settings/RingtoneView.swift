@@ -129,7 +129,7 @@ import WireKit
 
     /// The chosen part, into the Ringtone watch app and onto the watch as any store app goes (its own slot, else the
     /// first free one of the watch's 16 or 24). Nothing here changes until the install succeeded.
-    func send(_ watch: WatchModel) async {
+    func send(_ watch: Watch) async {
         guard !sending else { return }
         stop()
         sending = true
@@ -147,7 +147,7 @@ import WireKit
     }
 
     /// Sends the kept ringtone again, as it was sent.
-    func sendAgain(_ watch: WatchModel) async {
+    func sendAgain(_ watch: Watch) async {
         guard !sending else { return }
         guard let sound = try? Data(contentsOf: Self.file) else {
             problem = String(localized: "The sound sent last isn't on this phone anymore. Choose it again.")
@@ -173,7 +173,7 @@ import WireKit
     }
 
     /// Through the store's install; its failure (busy, no free slot) shows here, where the owner is.
-    private func install(_ package: Data, _ watch: WatchModel) async -> Bool {
+    private func install(_ package: Data, _ watch: Watch) async -> Bool {
         let installed = await AppUpdates.shared.installPackage(package, name: Ringtone.package, title: String(localized: "Ringtone"), watch)
         if !installed, let failure = AppUpdates.shared.error {
             problem = failure.message
@@ -275,7 +275,7 @@ import WireKit
 }
 
 struct RingtoneView: View {
-    @Environment(WatchModel.self) private var watch
+    @Environment(Watch.self) private var watch
     @State private var model = RingtoneModel.shared
     @State private var video: PhotosPickerItem?
     @State private var choosingFile = false

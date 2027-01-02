@@ -41,7 +41,7 @@ import WireKit
 
     // MARK: Reading
 
-    func read(_ watch: WatchModel) async {
+    func read(_ watch: Watch) async {
         guard phase != .reading, progress == nil else { return }
         if let loader = watch.loader, !loader.capabilities.features.contains(.notificationIcons) {
             phase = .needsFirmware
@@ -184,7 +184,7 @@ import WireKit
 }
 
 struct NotificationIconsView: View {
-    @Environment(WatchModel.self) private var watch
+    @Environment(Watch.self) private var watch
     @State private var model = NotificationIconsModel.shared
 
     var body: some View {

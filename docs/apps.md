@@ -27,7 +27,7 @@ Android, under `android/app/src/main/java/tools/fmc/companion/`:
 | `wire/Session.kt`, `wire/Frame.kt` | Session, encryption and frames under the RPC |
 | `BleLink.kt` | GATT client on the link Nothing X already holds. Not tested on a real watch yet (FMC-9) |
 
-iOS has the same split: `ios/WireKit` for the wire format, `ios/App/RPCListener.swift`, `PhoneServices.swift`,
+iOS has the same split: `ios/WireKit` for the wire format, `ios/App/Services/RPCListener.swift`, `PhoneServices.swift`,
 `Permissions.swift` and `Apps.swift`.
 
 Speech and documents have independent grants. The user can enable speech while keeping uploads off,
@@ -58,7 +58,7 @@ with a made-up watch and the real store; states in `AppsDemo` (none, stock, empt
 
 ## The Store
 
-The Store segment (`ios/App/Store.swift`, `android/.../Store.kt`) is one list of every app for this watch, most
+The Store segment (`ios/App/Apps/Store.swift`, `android/.../Store.kt`) is one list of every app for this watch, most
 downloaded first, narrowed in place. On top are the category chips with how many apps each has, the biggest first; All
 clears every filter. The menu next to the list's title sorts (newest, recently updated, popular, name) and narrows by Show
 (all, not installed, installed, with an update) and Companion (standalone, FMC Companion, its own companion app). Until
@@ -287,21 +287,21 @@ The app leaves out the stock's faces and Widgets. The services answer figOS's ap
 phone"). Background refresh and Weather's card don't run: figOS takes no PUSH. A pending ask shows only on the firmware
 its app is for. A link to a catalog face says why it isn't opened. Firmware and Rescue stay: they are the way back.
 
-`runsFigos` (`WatchModel`, `AppModel`) is the last successful read, saved: the app opens on the catalog before it reads
+`runsFigos` (`Watch`, `AppModel`) is the last successful read, saved: the app opens on the catalog before it reads
 the watch, and a dropped link must not bring the catalog back. Screenshots: `-apps figos` (iOS), `--es demo figos` (Android).
 
 ## One link, several sessions
 
 There's one BLE link, the one Nothing X holds, but more than one client can use it. Android shares the LE link between
 apps' GATT clients, so we connect next to Nothing X without a bind or a popup. We already run two sessions on it
-ourselves: `RPCListener` and the watch check in `WatchModel.check`.
+ourselves: `RPCListener` and the watch check in `Watch.refresh`.
 
 The catch is that replies don't carry a request id. Every session sees every reply, so requests have to go one at a
-time. `KLock` on iOS and `kLock` (`Watch.kt`) on Android do that between our own sessions. Another host sending its
+time. `WatchSession` on iOS and `kLock` (`Watch.kt`) on Android do that between our own sessions. Another host sending its
 own requests at the same moment can still take our reply, and nothing guards against that.
 
 The watch is read again by itself in two cases. When the listener's link comes back after a drop (a restart, out of
-range), `WatchModel.linkCameBack` / `AppModel.linkCameBack` runs `check()`: not before the user's first read, not
+range), `Watch.linkCameBack` / `AppModel.linkCameBack` runs `check()`: not before the user's first read, not
 within 30 s of the last one, not while a restart is awaited (`recheckDue` in WireKit and the wire). Installs, flashes
 and K jobs stop the listener, so they never meet that read. After a firmware is sent, `awaitRestart` /
 `afterFlash` reads the watch every 20 s for up to 10 min (`retry`) until it answers with the new stub; the Watch tab
@@ -322,7 +322,7 @@ to count on.
   gone until the next launch.
 - After a reboot and before the first unlock, keychain items with the default protection can't be read, so there's no K.
 - Nobody knows yet whether a notify on the link Nothing X holds wakes our app at all. The DEBUG Wake probe
-  (`ios/App/WakeProbe.swift`) checks it, and it hasn't been run on hardware. If it doesn't wake, services on iOS only
+  (`ios/App/Settings/WakeProbe.swift`) checks it, and it hasn't been run on hardware. If it doesn't wake, services on iOS only
   work while the app is open.
 
 ## Why not web modules

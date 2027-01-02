@@ -100,7 +100,7 @@ enum FaceInstall {
 
     /// The stub's release over K on `link`; nil when it doesn't answer, as on stock firmware.
     @MainActor private static func stub(_ link: BLELink) async -> UInt32? {
-        try? await KLock.shared.run { try await WatchModel.open(link).1?.stub.version }
+        try? await WatchSession.shared.run { try await WatchSession.open(link).1?.stub.version }
     }
 
     /// Connects and opens a stock session (a new bind only when the saved key is refused, and `bind` allows one:
@@ -156,37 +156,29 @@ enum FaceInstall {
         return session
     }
 
-    /// What the Watch tab shows and `knownFull` goes by. nil: the watch didn't say, the last read stays.
-    @MainActor private static func remember(_ dials: DialList?, watch3Pro: Bool) {
+    /// What the Watch tab shows and `knownFull` goes by: into `Watch.faces`. nil: the watch didn't say, the last read
+    /// stays.
+    @MainActor private static func remember(_ dials: DialList?, link: BLELink) {
         guard let dials else { return }
         let header = dials.header.map { String(format: "%02x", $0) }.joined(separator: " ")
         Logger(subsystem: "tools.fmc.companion", category: "dials")
             .notice("a055 header \(header, privacy: .public), \(dials.entries.count) listed")
-        let d = UserDefaults.standard
-        d.set(dials.faces, forKey: "faces-on-watch")
-        d.set(dials.entries, forKey: "faces-on-watch-all")
-        d.set(Date(), forKey: "faces-on-watch-date")
         // no count for a list that may be cut
-        d.set(dials.cut ? nil : [dials.faces.count, dialCapacity(watch3Pro: watch3Pro)], forKey: "faces-on-watch-room")
-        d.set(header, forKey: "faces-on-watch-header")
+        let room = dials.cut ? nil : [dials.faces.count, dialCapacity(watch3Pro: isWatch3Pro(link.watchName))]
+        Watch.shared.didReadFaces(FacesOnWatch(faces: dials.faces, all: dials.entries, header: header, room: room, date: .now),
+                                  from: link.watchID)
     }
 
     /// Reads the dials off the watch for the Watch tab. `bind`: when the saved key is missing or refused, bind
     /// (a popup on the watch, and Nothing X loses the watch, like an install); else that throws authFailed.
     @MainActor static func read(bind: Bool) async throws {
         try await session(bind: bind) { session, link in
-            remember(await session.installedDials(), watch3Pro: isWatch3Pro(link.watchName))
+            remember(await session.installedDials(), link: link)
         }
     }
 
-    /// The face on screen, from the last read: a055 byte 1 indexes the full list.
-    static var activeDial: UInt32? {
-        let all = UserDefaults.standard.array(forKey: "faces-on-watch-all") as? [UInt32] ?? []
-        let header = UserDefaults.standard.string(forKey: "faces-on-watch-header") ?? ""
-        guard let i = header.split(separator: " ").dropFirst().first.flatMap({ Int($0, radix: 16) }), all.indices.contains(i)
-        else { return nil }
-        return all[i]
-    }
+    /// The face on screen, from the last read.
+    @MainActor static var activeDial: UInt32? { Watch.shared.faces.active }
 
     /// Shows `id` on the watch.
     @MainActor static func activate(_ id: UInt32) async throws {
@@ -213,17 +205,16 @@ enum FaceInstall {
             } catch UploadError.rejected {
                 throw FaceInstallError.notAccepted
             }
-            remember(await session.dials, watch3Pro: isWatch3Pro(link.watchName))
+            remember(await session.dials, link: link)
         }
     }
 
     /// The dials to pick from before connecting: the watch was full when last read and this face isn't on it.
     /// nil: room, or never read; the install finds out on the watch.
-    static func knownFull(seed: String) -> [DialSlot]? {
-        let ids = UserDefaults.standard.array(forKey: "faces-on-watch") as? [UInt32] ?? []
-        guard let room = UserDefaults.standard.array(forKey: "faces-on-watch-room") as? [Int], room.count == 2,
-              room[0] >= room[1], !ids.contains(dialId(seed)) else { return nil }
-        return slots(ids)
+    @MainActor static func knownFull(seed: String) -> [DialSlot]? {
+        let faces = Watch.shared.faces
+        guard faces.isFull, !faces.faces.contains(dialId(seed)) else { return nil }
+        return slots(faces.faces)
     }
 
     private static func slots(_ ids: [UInt32]) -> [DialSlot] { ids.enumerated().map { DialSlot(id: $1, index: $0) } }
@@ -265,14 +256,14 @@ enum FaceInstall {
                 UserDefaults.standard.set(name, forKey: "dial-name-\(id)")
             } catch {
                 // a face may have gone before the failure: show what is there now
-                remember(try? await session.readDials(), watch3Pro: w3)
+                remember(try? await session.readDials(), link: link)
                 switch error {
                 case UploadError.noFreeSlot: throw FaceInstallError.full
                 case UploadError.rejected: throw FaceInstallError.notAccepted
                 default: throw error
                 }
             }
-            remember(try? await session.readDials(), watch3Pro: w3)
+            remember(try? await session.readDials(), link: link)
         }
         return compressed
     }

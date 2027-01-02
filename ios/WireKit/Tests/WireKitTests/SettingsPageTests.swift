@@ -28,6 +28,11 @@ import Testing
         == "https://raw.githubusercontent.com/fmctools/apps/main/apps/ha-remote/settings.html")
     #expect(settingsPageURL("agenda", figos: true).absoluteString
         == "https://raw.githubusercontent.com/fmctools/apps/main/figos/agenda/settings.html")
+    // a release build reads main whatever commit a nightly was built with
+    #expect(settingsPageURL("ha-remote", commit: "8c35e6fa").absoluteString
+        == "https://raw.githubusercontent.com/fmctools/apps/main/apps/ha-remote/settings.html")
+    #expect(bundledSettingsPagePath("agenda", figos: true) == "SettingsPages/figos/agenda/settings.html")
+    #expect(bundledSettingsPagePath("ha-remote") == "SettingsPages/apps/ha-remote/settings.html")
 }
 
 @Test func onlyAPageSavesLineBreaks() {

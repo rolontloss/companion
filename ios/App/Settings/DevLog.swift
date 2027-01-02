@@ -53,7 +53,7 @@ struct DeveloperView: View {
         List {
             #if DEBUG
             Section {
-                NavigationLink("Wake probe", value: ContentView.Route.wakeProbe)
+                NavigationLink("Wake probe", value: Router.SettingsRoute.wakeProbe)
             }
             #endif
             Section {

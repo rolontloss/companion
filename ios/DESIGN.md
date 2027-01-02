@@ -87,7 +87,7 @@ ios/
   App/                     the app target
     FMCCompanionApp.swift  the entry point: builds Watch, Account, Catalog and the SwiftData container
     RootView.swift         the tab bar
-    Model/                 Watch, WatchSession, WatchCache (SwiftData), Problem, BuildInfo
+    Model/                 Watch, WatchSession, WatchCache (SwiftData), Problem, BuildInfo, Account
     Watch/                 the Watch tab: the watch now, its problems with fixes, faces, pages, widgets
     Apps/                  the Apps tab: installed and store together, app pages, settings pages, Directions
     Faces/                 the Faces tab: the fmc.tools catalog, figOS faces, face install
@@ -97,9 +97,11 @@ ios/
     Intents/               App Intents and App Shortcuts
     Shared/                compiled into the app and the widget extension: the install Live Activity's attributes
                            and the snapshot the widgets read
+    Router.swift           the selected tab and each tab's path: a problem's fix or a notification moves it
     Widgets/               the watch's own widget pictures (a folder in the bundle; Android reads it too)
   SystemWidgets/           the widget extension: the watch widget and the install Live Activity
   AppTests/                the app's unit tests
+  scripts/build-info.py    the build phase that writes BuildInfo.json and SettingsPages/
 ```
 
 ### Data flow
@@ -110,12 +112,12 @@ ios/
         ▼
  Watch (@Observable, @MainActor)  ── phase, capabilities, apps, pages, faces, firmware, problems
         │            │
-        │            └─ WatchCache (SwiftData, in the App Group): app headers by watch and slot, capabilities,
-        │               last read; read at launch so the lists are there before Bluetooth is
+        │            └─ WatchCache (SwiftData, in the app's container): app headers by watch and slot,
+        │               capabilities, faces, last read; read at launch so the lists are there before Bluetooth is
         ▼
  Tabs (SwiftUI)  ── read Watch from the environment; a button calls a Watch method, never Bluetooth
         │
-        └─ WidgetSnapshot (App Group) ── what the widgets and Shortcuts show while the app is closed
+        └─ WidgetSnapshot (shared keychain group) ── what the widgets show while the app is closed
 ```
 
 - `Watch.refresh()` reads the watch through `WatchSession`: stub, CAPS, LIST, INFO only for changed slots, the loader.
@@ -132,8 +134,8 @@ ios/
   process, where the Bluetooth link lives (`openAppWhenRun` on iOS 17 and 18). `FMCShortcuts` lists them for Siri,
   every phrase with the app name.
 - **Widgets.** One watch widget (small and medium, Home Screen and Lock Screen): connected or not, the face, apps
-  used of slots, and the first problem. It reads `WidgetSnapshot` from the App Group; the app reloads it after each
-  read.
+  used of slots, and the first problem. It reads `WidgetSnapshot` from the keychain group the app and the extension
+  share; the app reloads the widgets after each read.
 - **Live Activity.** An app or firmware install on the watch shows progress on the Lock Screen and in the Dynamic
   Island, and ends when the install does.
 - **AccessorySetupKit: not used.** It needs iOS 18 (this app supports iOS 17), and once an app adopts it, CoreBluetooth
@@ -145,8 +147,13 @@ ios/
 
 - `xcodegen generate` in `ios/` after adding or moving a file; the project is committed so `xcodebuild` works without
   it.
-- The app and the extension share an App Group, `group.$(APP_BUNDLE_ID)`. A build under another bundle id (the
-  private nightly's own bundle id) passes `APP_BUNDLE_ID` and every target follows it.
+- The app and the extension share a keychain group, `$(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared`, not an App
+  Group: a keychain group within the team needs nothing registered on the developer portal, and an App Group must be
+  created there by hand (the App Store Connect API can't), which a command-line nightly build can't do. The app's own
+  group is listed first, so its other keychain items stay its own. A build under another bundle id (the private
+  nightly's own bundle id) passes `APP_BUNDLE_ID` only; every target follows it, the extension as
+  `$(APP_BUNDLE_ID).widgets`. Automatic signing from the command line needs the App Store Connect key
+  (`-authenticationKeyPath`, `-authenticationKeyID`, `-authenticationKeyIssuerID`) to make the extension's profile.
 - Nightly: `FMC_NIGHTLY` plus `FMC_KIT_JSON` (the kit's `KIT.json`) and `FMC_APPS_DIR` (the apps checkout of the same
   night). The build phase writes `BuildInfo.json` and copies each app's `settings.html` into `SettingsPages/`.
 

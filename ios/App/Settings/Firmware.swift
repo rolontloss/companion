@@ -121,7 +121,11 @@ struct AppRemoval: Sendable {
     /// When the last check for updates answered.
     private(set) var checked: Date?
     private(set) var checkError: String?
-    private(set) var update: Update?
+    private(set) var update: Update? {
+        didSet { showActivity() }
+    }
+    /// The Live Activity of the firmware update under way.
+    @ObservationIgnored private var activity: InstallActivity?
     /// What `update` sends: Try Again sends it again.
     private(set) var updating: Release?
     /// The file to install: kept from picking it till it is sent or given up on, for Try Again.
@@ -226,7 +230,7 @@ struct AppRemoval: Sendable {
             var url = Account.base.appending(path: "api/collections/firmwares/records")
             url.append(queryItems: [
                 // the watch's own records: a Watch 3 Pro build is never offered to a Watch Pro 2, and the other way round
-                .init(name: "filter", value: "device = '\(WatchModel.shared.device)' && (kind = 'patched' || kind = 'custom' || kind = 'stock' || kind = 'loader')"),
+                .init(name: "filter", value: "device = '\(Watch.shared.device)' && (kind = 'patched' || kind = 'custom' || kind = 'stock' || kind = 'loader')"),
                 // newest first by creation: a download bumps the live record's `updated`, which hid a draft
                 .init(name: "sort", value: "-created"),
                 .init(name: "fields", value: "id,collectionId,name,kind,version,image,stub,published,changelog"),
@@ -280,7 +284,7 @@ struct AppRemoval: Sendable {
     /// Reads a firmware image picked in Files and checks it whole, before anything goes to the watch: an intact image
     /// for the board of the connected watch. Any version: the watch compares files, not versions, and going back to
     /// stock is the point. nil: `fileError` says why not.
-    func pick(_ url: URL, _ watch: WatchModel) async -> Release? {
+    func pick(_ url: URL, _ watch: Watch) async -> Release? {
         guard !readingFile, !(update?.running ?? false) else { return nil }
         readingFile = true
         defer { readingFile = false }
@@ -319,7 +323,7 @@ struct AppRemoval: Sendable {
 
     /// A release over the stock OTA, then the wait for the watch to come back with it. Not tied to a screen: it goes
     /// on if the user leaves the page. Once sent, its line is the one updates come from.
-    func installFirmware(_ fw: Release, _ watch: WatchModel) async {
+    func installFirmware(_ fw: Release, _ watch: Watch) async {
         guard !(update?.running ?? false) else { return }
         updating = fw
         do {
@@ -372,7 +376,7 @@ struct AppRemoval: Sendable {
         }
     }
 
-    private func waitForRestart(_ watch: WatchModel, stub: UInt32?, away: Bool = false) async {
+    private func waitForRestart(_ watch: Watch, stub: UInt32?, away: Bool = false) async {
         update = .restarting(stub: stub, since: .now)
         if await watch.awaitRestart(stub: stub, away: away) {
             update = .done(stub: stub)
@@ -383,7 +387,7 @@ struct AppRemoval: Sendable {
     }
 
     /// No answer in 10 minutes: read the watch for another 10.
-    func waitAgain(_ watch: WatchModel) async {
+    func waitAgain(_ watch: Watch) async {
         guard case .noAnswer(let stub) = update else { return }
         // long enough to have restarted: any answer is the watch back
         await waitForRestart(watch, stub: stub, away: true)
@@ -453,14 +457,14 @@ struct AppRemoval: Sendable {
         let link = BLELink()
         defer { link.disconnect() }
         try await link.connect()
-        return try await KLock.shared.run {
-            let (session, state) = try await WatchModel.open(link)
+        return try await WatchSession.shared.run {
+            let (session, state) = try await WatchSession.open(link)
             return try await body(session, link.watchID, state)
         }
     }
 
     /// Installs the store's App Loader over K, then reads the watch again.
-    func updateLoader(_ watch: WatchModel) async {
+    func updateLoader(_ watch: Watch) async {
         guard let store = check?.loaderPackage, loaderProgress == nil else { return }
         let (pkg, shipment) = AppOrder.shared.patched(store)
         loaderProgress = 0
@@ -471,7 +475,7 @@ struct AppRemoval: Sendable {
             DevLog.shared.log("App Loader installed (crc \(String(format: "%08x", parseHeader(pkg)?.crc ?? 0)))")
             Analytics.track("loader_installed")
             AppOrder.shared.sent(shipment)
-            await watch.check()
+            await watch.refresh()
         } catch InstallError.busy {
             // stub 6 takes the install behind a page and reloads it there (cmf-watch-sdk docs/abi-1.4.md): busy is
             // then only what is on screen
@@ -522,7 +526,7 @@ private final class DownloadProgress: NSObject, URLSessionTaskDelegate, @uncheck
 }
 
 struct FirmwareView: View {
-    @Environment(WatchModel.self) private var watch
+    @Environment(Watch.self) private var watch
     @Environment(Account.self) private var account
     private var model = FirmwareModel.shared
     /// the other firmwares' rows, folded away until asked for
@@ -533,7 +537,7 @@ struct FirmwareView: View {
         : FirmwareModel.demo == "file" ? FirmwareModel.shared.picked?.release : nil
     @State private var picking = false
     @State private var notes: NotesSheet? = FirmwareModel.demo == "notes"
-        ? FirmwareModel.shared.firmware.map { NotesSheet(notes: FirmwareModel.shared.firmwareNotes($0, WatchModel.shared.loader)) } : nil
+        ? FirmwareModel.shared.firmware.map { NotesSheet(notes: FirmwareModel.shared.firmwareNotes($0, Watch.shared.loader)) } : nil
 
     struct NotesSheet: Identifiable {
         let id = UUID()
@@ -1121,6 +1125,29 @@ private struct PreflightSheet: View {
 }
 
 extension FirmwareModel {
+    /// Mirrors `update` in the Live Activity: started with the download, ended when the watch answers or gives up.
+    fileprivate func showActivity() {
+        guard let update else { return }
+        let step = switch update.step {
+        case .download: String(localized: "Downloading")
+        case .connect: String(localized: "Connecting")
+        case .send: String(localized: "Sending")
+        case .restart: String(localized: "Restarting")
+        }
+        if activity == nil, update.running {
+            activity = InstallActivity.start(title: updating?.name ?? String(localized: "Firmware"), firmware: true, step: step)
+        }
+        switch update {
+        case .downloading(let p, _): activity?.update(p, step: step)
+        case .sending(let p, _): activity?.update(p.map { Double($0) / 100 }, step: step)
+        case .connecting, .restarting: activity?.update(nil, step: step)
+        case .done: activity?.end(true, step: String(localized: "Installed")); activity = nil
+        case .noAnswer, .failed: activity?.end(false, step: String(localized: "Not installed")); activity = nil
+        }
+    }
+}
+
+extension FirmwareModel {
     /// DEBUG screenshots: the state `-firmware <state>` asks for; nil in Release.
     static let demo: String? = {
         #if DEBUG
@@ -1141,7 +1168,7 @@ extension FirmwareModel {
                              "progress", "installing", "done", "timeout", "failed", "failedconnect", "loader",
                              "loaderbusy", "checkfailed", "file", "fileinstalled", "filedone"]
 
-    func startDemo(_ watch: WatchModel) {
+    func startDemo(_ watch: Watch) {
         guard let demo = Self.demo else { return }
         var header = Data(count: 64)
         header.replaceSubrange(0..<4, with: Data("WP2A".utf8))
@@ -1171,7 +1198,7 @@ extension FirmwareModel {
         var old = latest
         old.stub.version = 8
         old.loader?.crc = 0xA1B2C3D4
-        let away = WatchModel.Phase.failed("The watch didn't answer.")
+        let away = Watch.Phase.failed("The watch didn't answer.")
         watch.demo(.checked(demo == "uptodate" || demo == "done" ? latest : demo == "stock" ? nil : old))
         switch demo {
         case "downloading": update = .downloading(0.38, bytes: 57_120_000)

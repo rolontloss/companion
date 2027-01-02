@@ -59,7 +59,7 @@ import tools.fmc.companion.wire.withPages
 // Pro with stub 69 or later runs several. From stub 70 the stub keeps them (PAGES, one per app slot), read and written
 // over K like the apps themselves. On stub 69 they are cards in the widget list, shared with the watch's own 8, so this
 // reads and writes that list over the stock session, as Widgets does (Nothing X closed). Edits stay on the phone until
-// Save. Port of ios/App/Pages.swift.
+// Save. Port of ios/App/Watch/Pages.swift.
 
 /** An app on the watch that can have a page. */
 data class PageApp(val slot: Int, val name: String) {

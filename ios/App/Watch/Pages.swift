@@ -40,7 +40,7 @@ struct PageApp: Identifiable, Equatable {
     var others: Int { onWatch.map { $0.cards.count - format.pages($0).count } ?? 0 }
     var hasRoom: Bool { listOnWatch != nil ? order.count < pageSlots : others + order.count < format.shown }
     /// Pages the watch keeps, as it says it (the page list's room).
-    private var pageSlots: Int { WatchModel.shared.listedLoader?.capabilities.pageSlots ?? maxPages }
+    private var pageSlots: Int { Watch.shared.listedLoader?.capabilities.pageSlots ?? maxPages }
     /// Apps that could get a page and have none.
     var unused: [PageApp] { pageApps.filter { !order.contains($0.slot) } }
 
@@ -145,8 +145,8 @@ struct PageApp: Identifiable, Equatable {
     /// session (nil: an older stub, whose pages are in the card list).
     private func readApps(_ link: BLELink, _ list: @escaping @Sendable (KSession) async throws -> ([Int], Bool))
         async throws -> ([Int], Bool)? {
-        let (found, pages) = try await KLock.shared.run { () -> ([(Int, String, Bool)], ([Int], Bool)?) in
-            let (session, state) = try await WatchModel.open(link)
+        let (found, pages) = try await WatchSession.shared.run { () -> ([(Int, String, Bool)], ([Int], Bool)?) in
+            let (session, state) = try await WatchSession.open(link)
             guard let state else { return ([], nil) }
             var found: [(Int, String, Bool)] = []
             for (slot, header) in state.apps.sorted(by: { $0.key < $1.key }) {

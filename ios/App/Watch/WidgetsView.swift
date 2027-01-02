@@ -183,7 +183,7 @@ struct DraftCard: Identifiable, Equatable {
 /// The watch's screens as they are, with their slots: tap a free one to add, drag a tile to another slot or screen, hold
 /// it to delete.
 struct WidgetsView: View {
-    @Environment(WatchModel.self) private var watch
+    @Environment(Watch.self) private var watch
     @State private var model = WidgetsModel.shared
     @State private var adding: Adding?
 
@@ -439,7 +439,7 @@ private struct ScreenCell: View {
 private struct WidgetPicker: View {
     let tiles: [CardWidget]
     let pick: (CardWidget) -> Void
-    @Environment(WatchModel.self) private var watch
+    @Environment(Watch.self) private var watch
     @Environment(\.dismiss) private var dismiss
     @State private var model = WidgetsModel.shared
 
@@ -520,12 +520,12 @@ extension WidgetsModel {
     func pageSlot(_ view: UInt16) -> Int? {
         let slot = Int(view) - Int(format.pageView)
         // the watch's own count; before it is read no view is known to be a page
-        guard let slots = WatchModel.shared.listedLoader?.slots else { return nil }
+        guard let slots = Watch.shared.listedLoader?.slots else { return nil }
         return (0..<slots).contains(slot) ? slot : nil
     }
 
     func appTitle(_ slot: Int) -> String? {
-        WatchModel.shared.listedLoader?.apps[slot].map { StoreApps.shared.listing($0.name)?.name ?? $0.name }
+        Watch.shared.listedLoader?.apps[slot].map { StoreApps.shared.listing($0.name)?.name ?? $0.name }
     }
 }
 
@@ -568,7 +568,7 @@ private struct ScreenPanel: View {
             case .mapped(let key):
                 if let art = TileArt.image("\(model.device)-page\(key)") { Image(uiImage: art).resizable() } else { symbol }
             case .view(let v):
-                if let slot = model.pageSlot(v), let name = WatchModel.shared.listedLoader?.apps[slot]?.name {
+                if let slot = model.pageSlot(v), let name = Watch.shared.listedLoader?.apps[slot]?.name {
                     AppIcon(name: name, side: side * 0.4).frame(width: side, height: side)
                 } else { symbol }
             }
@@ -622,7 +622,7 @@ private struct TileArt: View {
                 Image(uiImage: art).resizable()
             } else {
                 HStack(spacing: height * 0.12) {
-                    if widget.id == m.format.appWidget, widget.param > 0, let name = WatchModel.shared.listedLoader?.apps[Int(widget.param) - 1]?.name {
+                    if widget.id == m.format.appWidget, widget.param > 0, let name = Watch.shared.listedLoader?.apps[Int(widget.param) - 1]?.name {
                         AppIcon(name: name, side: height * 0.42)
                     }
                     Text(tileTitle(widget)).font(.system(size: height * 0.19, weight: .medium)).foregroundStyle(.white)

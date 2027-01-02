@@ -41,7 +41,7 @@ import tools.fmc.companion.wire.stubVersion
 import tools.fmc.companion.wire.PRO2_TESTED_BYTES
 import tools.fmc.companion.wire.PRO2_FACES_STUB
 
-// What the app does with the watch, as ios/App WatchModel.swift and FaceInstall.swift.
+// What the app does with the watch, as ios/App Watch.swift and FaceInstall.swift.
 
 /**
  * Is the App Loader on the watch? Read only: K from the shell, then INFO (fmc_frontend ble.ts readWp2). null = stock
@@ -356,7 +356,7 @@ suspend fun installFaceOnWatch(
     return fitted.compressed
 }
 
-/** One K exchange at a time across the app's sessions (a reply carries no request id), as iOS's KLock. */
+/** One K exchange at a time across the app's sessions (a reply carries no request id), as iOS's WatchSession. */
 val kLock = Mutex()
 
 object WatchLink {

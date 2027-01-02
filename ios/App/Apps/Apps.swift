@@ -69,7 +69,7 @@ struct WatchApp: Identifiable {
         let store = StoreApps.shared
         // the store's apps for another watch only are left out, unless one is on this watch; figOS takes figOS apps
         // (`device` "figos") and nothing else, and no other watch takes them
-        let device = WatchModel.shared.device
+        let device = Watch.shared.device
         let figos = loader?.figos == true
         let listed = store.all.filter { l in
             // figOS's faces have the Watch faces tab (figosFaces)
@@ -183,7 +183,7 @@ struct WatchApp: Identifiable {
 
     /// The order goes inside the loader: the store's loader with the table patched, installed to slot 0xFF. Every
     /// way it can't go says why in `status`.
-    func send(_ watch: WatchModel) async {
+    func send(_ watch: Watch) async {
         guard unsent || lost(watch.loader), !sending else { return }
         guard let state = watch.loader else {
             status = String(localized: "Connect the watch to send the order. It stays on this phone until then.")
@@ -217,7 +217,7 @@ struct WatchApp: Identifiable {
             try await FirmwareModel.install(try setOrder(loader, names: Array(order.prefix(orderCapacity(loader))))) { _ in }
             DevLog.shared.log("app order sent: \(order.joined(separator: ", "))")
             sent(shipment)
-            await watch.check()
+            await watch.refresh()
         } catch InstallError.busy {
             // the menu holds the loader while it is open; tried again on the next read of the watch
             status = String(localized: "The Apps menu or an app is open on the watch. The order goes when you're back on the watch face and pull to refresh.")
@@ -265,7 +265,7 @@ let figosDevice = "figos"
 
 extension Permissions {
     /// The pending asks of the apps this watch runs: figOS's and the App Loader's each wait for their own firmware.
-    func asks(_ watch: WatchModel) -> [Ask] {
+    func asks(_ watch: Watch) -> [Ask] {
         let on = watch.listedLoader?.figosApps ?? []
         return pending.filter { a in
             (StoreApps.shared.listing(a.package)?.device == figosDevice || on.contains { $0.id == a.package }) == watch.runsFigos
@@ -356,12 +356,20 @@ func versionText(_ v: UInt32) -> String { v >= 1024 ? "\(v >> 20).\(v >> 10 & 10
 
     func storePageNames(_ names: [String]) -> [String] { names.filter { bundledPages[$0] == nil } }
 
-    /// Reads the app's settings page again (GitHub's 5 min cache aside); offline keeps the one from before.
-    /// A nightly build also asks for an app the store hasn't got, by its package name (its folder in the apps repo).
+    /// The app's settings page: the one this build carries (a nightly, from the apps commit it was built with), else
+    /// GitHub (its 5 min cache aside); offline keeps the one from before. A nightly build also asks for an app the store
+    /// hasn't got, by its package name (its folder in the apps repo).
     func loadSettingsPage(_ package: String) async {
         let l = listing(package)
-        guard bundledPages[package] == nil, let slug = l?.slug ?? (isNightlyBuild ? package : nil),
-              let (data, r) = try? await URLSession.shared.data(from: settingsPageURL(slug, figos: l?.device == figosDevice)) else { return }
+        guard bundledPages[package] == nil, let slug = l?.slug ?? (isNightlyBuild ? package : nil) else { return }
+        let figos = l?.device == figosDevice
+        if let url = Bundle.main.resourceURL?.appending(path: bundledSettingsPagePath(slug, figos: figos)),
+           let page = try? String(contentsOf: url, encoding: .utf8) {
+            settingsPages[package] = page
+            return
+        }
+        guard let (data, r) = try? await URLSession.shared.data(from: settingsPageURL(slug, figos: figos, commit: BuildInfo.current.appsCommit))
+        else { return }
         switch (r as? HTTPURLResponse)?.statusCode {
         case 200: settingsPages[package] = String(data: data, encoding: .utf8)
         case 404: settingsPages[package] = nil
@@ -464,24 +472,21 @@ struct AppIcon: View {
 
 /// The Apps tab: the list, and an app's page over it.
 struct AppsTab: View {
-    /// The Watch faces tab of a watch with figOS: its faces are apps, with the same pages.
+    @Environment(Router.self) private var router
+    /// The Faces tab of a watch with figOS: its faces are apps, with the same pages.
     var faces = false
-    // DEBUG screenshots: `-app <name>` opens that app's page
-    @State private var path: [String] = {
-        let a = CommandLine.arguments
-        guard let i = a.firstIndex(of: "-app"), i + 1 < a.count else { return [] }
-        return [a[i + 1]]
-    }()
 
     var body: some View {
         @Bindable var perms = Permissions.shared
-        NavigationStack(path: $path) {
+        @Bindable var router = router
+        NavigationStack(path: faces ? $router.facesPath : $router.appsPath) {
             Group { if faces { FigosFacesView() } else { AppsView() } }
                 .navigationDestination(for: String.self) { value in
                     // "store:<name>" from All: the store page; a bare name: the app's settings
                     // "headers:<name>|<host>": the headers its requests to that host carry
                     // "hostedkey:<name>": speech settings for audio.transcribe
                     if value == "firmware" { FirmwareView() }
+                    else if value == "directions" { DirectionsView() }
                     else if value.hasPrefix("store:") { AppView(name: String(value.dropFirst(6)), store: true) }
                     else if value.hasPrefix("hostedkey:") { SpeechSettingsView(package: String(value.dropFirst("hostedkey:".count))) }
                     else if value.hasPrefix("headers:") {
@@ -499,11 +504,13 @@ struct AppsTab: View {
                     } else { AppView(name: value) }
                 }
         }
-        .environment(\.push) { path.append($0) }
+        .environment(\.push) { value in
+            if faces { router.facesPath.append(value) } else { router.appsPath.append(value) }
+        }
         // the ask notification: that app's page
         .onChange(of: perms.open, initial: true) { _, name in
             guard let name, !faces else { return }
-            path = [name]
+            router.appsPath = [name]
             perms.open = nil
         }
     }
@@ -513,7 +520,11 @@ struct AppsTab: View {
 @MainActor @Observable final class AppUpdates {
     static let shared = AppUpdates()
     /// name → 0…1 while installing
-    private(set) var progress: [String: Double] = [:]
+    private(set) var progress: [String: Double] = [:] {
+        didSet { for (name, activity) in activities { if let p = progress[name], p > 0 { activity.update(p, step: String(localized: "Sending")) } } }
+    }
+    /// The Live Activity of each install under way.
+    @ObservationIgnored private var activities: [String: InstallActivity] = [:]
     /// What went wrong, as the alert says it; `retry`: the store app Try Again installs again.
     struct Failure { var title: String, message: String, retry: String? = nil }
     var error: Failure?
@@ -523,7 +534,7 @@ struct AppsTab: View {
     /// Update All under way: the apps still to go.
     private(set) var queued: [String] = []
 
-    func update(_ name: String, _ watch: WatchModel) async {
+    func update(_ name: String, _ watch: Watch) async {
         guard let listing = StoreApps.shared.listing(name), listing.package != nil else { return }
         await install(name, title: listing.name, slug: listing.slug, watch) {
             try await URLSession.shared.data(from: listing.download).0
@@ -531,7 +542,7 @@ struct AppsTab: View {
     }
 
     /// One after another: replies carry no request id, so installs can't overlap. Stops at the first failure.
-    func updateAll(_ names: [String], _ watch: WatchModel) async {
+    func updateAll(_ names: [String], _ watch: Watch) async {
         guard queued.isEmpty else { return }
         queued = names
         defer { queued = [] }
@@ -560,7 +571,7 @@ struct AppsTab: View {
     }
 
     /// A file installs into its own slot, else the first free one. A loader goes to slot 0xFF.
-    func installFile(_ url: URL, _ watch: WatchModel) async {
+    func installFile(_ url: URL, _ watch: Watch) async {
         guard let data = readFile(url), let file = splitSettings(data), let name = parseHeader(file.package)?.name else {
             error = Failure(title: String(localized: "Not a watch app"),
                             message: String(localized: "That file isn't a watch app package (.wp2app)."))
@@ -573,20 +584,30 @@ struct AppsTab: View {
 
     /// A package the phone made itself (Ringtone's, with the owner's sound in it): installs as a store package does.
     /// false when it didn't, with `error` saying why.
-    func installPackage(_ package: Data, name: String, title: String, _ watch: WatchModel) async -> Bool {
+    func installPackage(_ package: Data, name: String, title: String, _ watch: Watch) async -> Bool {
         await install(name, title: title, slug: nil, watch) { package }
     }
 
+    /// `installNow`, shown as a Live Activity while it runs.
     @discardableResult
-    private func install(_ name: String, title: String, slug: String?, _ watch: WatchModel, page: String? = nil,
+    private func install(_ name: String, title: String, slug: String?, _ watch: Watch, page: String? = nil,
                          fetch: () async throws -> Data) async -> Bool {
+        guard progress[name] == nil, activities[name] == nil else { return false }
+        activities[name] = InstallActivity.start(title: title, firmware: false, step: String(localized: "Connecting"))
+        let installed = await installNow(name, title: title, slug: slug, watch, page: page, fetch: fetch)
+        activities.removeValue(forKey: name)?.end(installed, step: installed ? String(localized: "Installed") : String(localized: "Not installed"))
+        return installed
+    }
+
+    private func installNow(_ name: String, title: String, slug: String?, _ watch: Watch, page: String? = nil,
+                            fetch: () async throws -> Data) async -> Bool {
         guard progress[name] == nil else { return false }
         progress[name] = 0
         defer { progress[name] = nil }
         let failed = String(localized: "Couldn't install \(title)")
         let retry = slug == nil ? nil : name
         // Get before the watch was read (from the Store, say): connect first, as Connect on the Watch tab does
-        if watch.loader == nil { await watch.check() }
+        if watch.loader == nil { await watch.refresh() }
         guard let loader = watch.loader, let watchID = watch.listedWatchID else {
             if case .checked = watch.phase {
                 error = Failure(title: failed, message: String(localized: "Apps need the patched firmware on the watch. Install it on the Firmware page first."))
@@ -607,7 +628,7 @@ struct AppsTab: View {
                 let id = try await FirmwareModel.installFigos(pkg) { p in Task { @MainActor in self.progress[name] = p } }
                 DevLog.shared.log("\(id) installed on figOS")
                 if let slug { Analytics.track("app_installed", ["app": slug]) }
-                await watch.check()
+                await watch.refresh()
                 return true
             }
             guard !figosApp else {
@@ -625,7 +646,7 @@ struct AppsTab: View {
             }
             DevLog.shared.log("\(name) installed")
             if let slug { Analytics.track("app_installed", ["app": slug]) }
-            await watch.check()
+            await watch.refresh()
             return true
         } catch InstallError.busy {
             error = Failure(title: failed, message: String(localized: "\(title) or the Apps menu is open on the watch. Go back to the watch face, then try again."), retry: retry)
@@ -633,13 +654,13 @@ struct AppsTab: View {
             error = Failure(title: failed, message: String(localized: "All \(slots) app slots on the watch are taken. Delete an app you don't use, then try again."))
         } catch FigosError.notInstalled(let why) {
             error = Failure(title: failed, message: String(localized: "figOS didn't install it: \(why)"), retry: retry)
-            await watch.check()
+            await watch.refresh()
         } catch FigosError.refused(let why) {
             error = Failure(title: failed, message: String(localized: "figOS refused it: \(why)"), retry: retry)
         } catch WireError.timeout where watch.loader?.figos == true {
             // after END the stub has the package: figOS installs it, but its word didn't reach the phone in time
             error = Failure(title: failed, message: String(localized: "figOS didn't say whether \(title) installed. Pull to refresh to see the apps on the watch."))
-            await watch.check()
+            await watch.refresh()
         } catch {
             self.error = Failure(title: failed, message: error.localizedDescription, retry: retry)
         }
@@ -648,7 +669,7 @@ struct AppsTab: View {
 }
 
 extension AppUpdates {
-    func remove(_ target: AppRemoval, _ watch: WatchModel) async {
+    func remove(_ target: AppRemoval, _ watch: Watch) async {
         let name = target.app.name
         guard progress[name] == nil else { return }
         let title = target.app.title
@@ -663,7 +684,7 @@ extension AppUpdates {
             Permissions.shared.reset(name)
             StoreApps.shared.savePage(nil, for: name, watchID: target.watchID?.uuidString)
             PhoneServices.storage.clear(name) // its data on the phone goes with it; Reset permissions keeps it
-            await watch.check()
+            await watch.refresh()
         } catch InstallError.busy {
             // the stub answers BUSY to removing a page's app even behind the face (cmf-watch-sdk docs/app-guide.md)
             error = Failure(title: failed, message: String(localized: "\(title) is running on the watch. If it is a page next to the watch face, remove the page first: on the watch, long press \(title) in Apps → Remove page. Else go back to the watch face. Then try again."))
@@ -679,7 +700,7 @@ extension AppUpdates {
 
 /// The App Store's button: Get, Update or Installed, and the progress while it installs.
 struct GetButton: View {
-    @Environment(WatchModel.self) private var watch
+    @Environment(Watch.self) private var watch
     let app: WatchApp
     var large = false
 
@@ -703,7 +724,7 @@ struct GetButton: View {
 }
 
 struct AppsView: View {
-    @Environment(WatchModel.self) private var watch
+    @Environment(Watch.self) private var watch
     @Environment(\.push) private var push
     private var perms = Permissions.shared
     @State private var showAll = AppsDemo.store
@@ -818,7 +839,7 @@ struct AppsView: View {
                         } label: { Label("Install from File", systemImage: "plus") }
                     }
                     Button {
-                        Task { await watch.check() }
+                        Task { await watch.refresh() }
                     } label: {
                         if watch.isChecking {
                             ProgressView()
@@ -875,10 +896,10 @@ struct AppsView: View {
             }
         }
         // the list of installed apps is the watch's: read it here too, not only from Connect on the Watch tab
-        .task { if watch.phase == .idle { await watch.check() } }
+        .task { if watch.phase == .idle { await watch.refresh() } }
         .refreshable {
             async let store: () = StoreApps.shared.load(force: true)
-            await watch.check()
+            await watch.refresh()
             await store
         }
     }
@@ -920,7 +941,7 @@ struct AppsView: View {
                     if case .checked(nil) = watch.phase {
                         NavigationLink(value: "firmware") { Text("Open Firmware") }.buttonStyle(.primary)
                     } else if loader == nil {
-                        Button { Task { await watch.check() } } label: {
+                        Button { Task { await watch.refresh() } } label: {
                             if watch.isChecking { ProgressView().tint(Color.fmcOnAccent) } else { Text("Connect") }
                         }
                         .buttonStyle(.primary)
@@ -1143,7 +1164,7 @@ struct SlotBar: View {
 }
 
 struct AppView: View {
-    @Environment(WatchModel.self) private var watch
+    @Environment(Watch.self) private var watch
     let name: String
     private var perms = Permissions.shared
     private let services = PhoneServices.shared
@@ -1274,6 +1295,16 @@ struct AppView: View {
             }
             if listing != nil {
                 Section { NavigationLink("View in the Store", value: "store:\(name)") }
+            }
+            // Vela Nav's turns come from the phone's Directions
+            if name == Navigator.package {
+                Section {
+                    NavigationLink(value: "directions") {
+                        Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                    }
+                } footer: {
+                    Text("Search a place and start: each turn shows on the watch.")
+                }
             }
             let settings = PhoneServices.storage.settings(name)
             if StoreApps.shared.page(name) != nil {
@@ -1745,7 +1776,7 @@ enum AppsDemo {
     static var store: Bool { state == "store" }
 
     #if DEBUG
-    @MainActor static func start(_ watch: WatchModel) {
+    @MainActor static func start(_ watch: Watch) {
         guard let state, state != "none" else { return }
         let loader = PackageHeader(kind: 1, name: "loader", version: 1, crc: 0x11223344)
         func show(_ apps: [Int: PackageHeader]) {

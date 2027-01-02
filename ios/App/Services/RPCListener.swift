@@ -3,32 +3,11 @@ import UserNotifications
 import WireKit
 
 // Answers the running watch app's service requests (docs/miniapp-rpc.md) for as long as the app lives, foreground
-// or woken by BLE in the background. Its own BLELink and K session, next to WatchModel.check's: every K host sees
-// every K reply, so INFO and MSG from both go one at a time through KLock. A watchface install stops it (the stock
+// or woken by BLE in the background. Its own BLELink and K session, next to Watch.refresh's: every K host sees
+// every K reply, so INFO and MSG from both go one at a time through WatchSession. A watchface install stops it (the stock
 // session binds the watch) and starts it again after.
 // ponytail: retries every 30 s while no watch is up (10 min on stock firmware); no CoreBluetooth state restoration,
 // so a kill by the system ends it until the next launch.
-
-/// One K exchange at a time across sessions: a reply carries no request id.
-actor KLock {
-    static let shared = KLock()
-    private var busy = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-
-    func lock() async {
-        if busy { await withCheckedContinuation { waiters.append($0) } } else { busy = true }
-    }
-
-    func unlock() {
-        if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
-    }
-
-    func run<T: Sendable>(_ body: @Sendable () async throws -> T) async rethrows -> T {
-        await lock()
-        defer { unlock() }
-        return try await body()
-    }
-}
 
 @MainActor final class RPCListener {
     static let shared = RPCListener()
@@ -74,7 +53,7 @@ actor KLock {
         start()
     }
 
-    /// What WatchModel.check read: the apps by slot, and a loader on a watch that had none.
+    /// What Watch.check read: the apps by slot, and a loader on a watch that had none.
     func update(_ state: LoaderState?) {
         guard let state else { return }
         apps = state.apps.mapValues(\.name)
@@ -97,7 +76,7 @@ actor KLock {
         }
         do {
             try await link.connect()
-            let (session, state) = try await KLock.shared.run { try await WatchModel.open(link) }
+            let (session, state) = try await WatchSession.shared.run { try await WatchSession.open(link) }
             guard let state else {
                 DevLog.shared.log("stock firmware: not listening")
                 return true
@@ -107,10 +86,10 @@ actor KLock {
             (stub, capabilities) = (state.stub.version, state.capabilities)
             if self.link === link { self.session = session }
             // the watch is back (a restart, a reconnect): the Watch tab and Firmware page read it again
-            WatchModel.shared.linkCameBack()
+            Watch.shared.linkCameBack()
             // a restart put the watch's own ring back
             await RingtoneModel.shared.connected(state, restarted: true) { try await self.shell($0) }
-            _ = try await KLock.shared.run { try await session.ping() } // registers: the stub sends us EVENTs
+            _ = try await WatchSession.shared.run { try await session.ping() } // registers: the stub sends us EVENTs
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             DevLog.shared.log(state.figos ? "listening (figOS)" : "listening")
             caller = FigosCaller()
@@ -175,7 +154,7 @@ actor KLock {
             return DevLog.shared.log("\(line): not on the watch")
         }
         do {
-            switch try await KLock.shared.run({ try await push(session, slot: slot, kind: job.target, data: data) }) {
+            switch try await WatchSession.shared.run({ try await push(session, slot: slot, kind: job.target, data: data) }) {
             case .ok:
                 outcome(String(localized: "Sent to the watch."))
                 DevLog.shared.log("\(line): pushed to slot \(slot)")
@@ -198,7 +177,7 @@ actor KLock {
         let offset = TimeZone.current.secondsFromGMT()
         guard clock.due(now: .now, offset: offset) else { return }
         do {
-            try await KLock.shared.run {
+            try await WatchSession.shared.run {
                 try Task.checkCancellation() // an install held the lock
                 try await session.send(figosTime(.now, offset: offset))
             }
@@ -227,7 +206,7 @@ actor KLock {
         // the fetch took a while: an install may have stopped us, the app or its grant may be gone
         guard !Task.isCancelled, let slot = cardSlot(), !card.unchanged(data, hour: hour) else { return }
         do {
-            let result = try await KLock.shared.run {
+            let result = try await WatchSession.shared.run {
                 try Task.checkCancellation() // an install held the lock
                 return try await push(session, slot: slot, kind: .widget, data: data)
             }
@@ -248,7 +227,7 @@ actor KLock {
 
     /// Where the card may go now; nil also while the watch installs a firmware.
     private func cardSlot() -> Int? {
-        guard !WatchModel.shared.installing else { return nil }
+        guard !Watch.shared.installing else { return nil }
         let phone = PhoneServices.shared
         let granted = phone.grants(weatherPackage)["weather"] == true && phone.osAllowed("weather")
         return weatherCardSlot(capabilities: capabilities, apps: apps, granted: granted)
@@ -262,11 +241,11 @@ actor KLock {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, let session else { return }
             do {
-                let (slot, flags) = try await KLock.shared.run { try await session.ping() }
+                let (slot, flags) = try await WatchSession.shared.run { try await session.ping() }
                 // bit 0 takes messages, bit 1 paused: `send` would wait for it with the lock held
                 let figos = slot == figosSlot
                 guard flags & 3 == 1, figos || apps[Int(slot)] == package else { return }
-                try await KLock.shared.run { try await session.send(figos ? figosChanged(package) : rpcChanged) }
+                try await WatchSession.shared.run { try await session.send(figos ? figosChanged(package) : rpcChanged) }
                 DevLog.shared.log("\(package): told its settings changed")
             } catch {
                 DevLog.shared.log("\(package): settings changed, not told: \(error)")
@@ -281,7 +260,7 @@ actor KLock {
         let rings = await PhoneServices.shared.find(on)
         guard on else { return DevLog.shared.log("find phone: stopped") }
         do {
-            try await KLock.shared.run { try await session.send(figosFind(rings)) }
+            try await WatchSession.shared.run { try await session.send(figosFind(rings)) }
             DevLog.shared.log("find phone: \(rings ? "rings" : "notifications are off")")
         } catch {
             DevLog.shared.log("find phone: answer not sent: \(error)")
@@ -317,7 +296,7 @@ actor KLock {
         guard let slot = apps.first(where: { $0.value == package })?.key else { return .notInstalled }
         do {
             // to that app's slot only: another app open on the watch answers NO_APP instead of getting them
-            try await KLock.shared.run {
+            try await WatchSession.shared.run {
                 for m in messages { try await session.send(m, slot: UInt8(slot)) }
             }
             return .sent
@@ -343,7 +322,7 @@ actor KLock {
     private func handle(_ message: Data, slot: Int, _ session: KSession) async {
         // Vela Nav's own protocol: its asks go to Navigation
         if message.starts(with: Data("n1".utf8)) {
-            if apps[slot] == nil, let state = try? await KLock.shared.run({ try await readLoader(session) }) {
+            if apps[slot] == nil, let state = try? await WatchSession.shared.run({ try await readLoader(session) }) {
                 apps = state.apps.mapValues(\.name)
             }
             if apps[slot] == Navigator.package { Navigator.shared.receive(message) }
@@ -353,7 +332,7 @@ actor KLock {
         // package it came from (its header CRC) says which sound that is
         if message.starts(with: Data("r2".utf8)) {
             if ringtoneHeader?.slot != slot || apps[slot] != Ringtone.package,
-               let state = try? await KLock.shared.run({ try await readLoader(session) }) {
+               let state = try? await WatchSession.shared.run({ try await readLoader(session) }) {
                 apps = state.apps.mapValues(\.name)
                 ringtoneHeader = state.apps.first { $0.value.name == Ringtone.package }.map { ($0.key, $0.value) }
             }
@@ -370,7 +349,7 @@ actor KLock {
         // the ~10 s a BLE wake gives, kept until the reply is out
         let bg = UIApplication.shared.beginBackgroundTask(withName: "rpc")
         defer { UIApplication.shared.endBackgroundTask(bg) }
-        if !figos, apps[slot] == nil, let state = try? await KLock.shared.run({ try await readLoader(session) }) {
+        if !figos, apps[slot] == nil, let state = try? await WatchSession.shared.run({ try await readLoader(session) }) {
             apps = state.apps.mapValues(\.name)
         }
         let package = named ?? apps[slot], who = package ?? "slot \(slot)"
@@ -384,7 +363,7 @@ actor KLock {
         let status = out.first.flatMap { $0.count > 4 ? Int($0[$0.startIndex + 4]) : nil }
             .map { $0 < DevLog.statuses.count ? DevLog.statuses[$0] : "\($0)" } ?? "?"
         do {
-            try await KLock.shared.run {
+            try await WatchSession.shared.run {
                 for m in out { try await session.send(m) }
             }
             DevLog.shared.log("\(who) \(method) → \(status), \(out.count) msg")

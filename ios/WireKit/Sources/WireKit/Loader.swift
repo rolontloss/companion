@@ -46,6 +46,8 @@ public struct LoaderState: Equatable, Sendable {
     public var figosApps: [FigosApp]?
     /// figOS's `faces`; nil until read, and on a figOS that doesn't know the command.
     public var figosFaces: [FigosFace]?
+    /// How many app headers the read asked INFO for: from stub 73 only the slots whose app changed. 0 when not counted.
+    public var infoReads = 0
 
     public init(stub: Stub, loader: PackageHeader?, apps: [Int: PackageHeader], capabilities: Capabilities? = nil,
                 figos: Bool = false, ownLoader: Bool = false, figosApps: [FigosApp]? = nil, figosFaces: [FigosFace]? = nil) {
@@ -99,10 +101,12 @@ public func readLoader(_ s: Requester, probe: Duration = .milliseconds(2500), kn
     // figOS keeps no loader or native apps: its list comes from its console (figosList), not INFO
     if try await isFigos(s) { return LoaderState(stub: stub, loader: nil, apps: [:], figos: true) }
     let caps = try await readCapabilities(s, stub: stub)
-    let apps = try await readApps(s, capabilities: caps, known: known).apps
+    let (apps, reads) = try await readApps(s, capabilities: caps, known: known)
     var own = caps.features.contains(.ownLoader)
     if !own {
         own = try await s.call(Cmd.info, Data([volumeSlot]), timeout: .seconds(4)).elementsEqual([Status.ok.rawValue, volumeMounted])
     }
-    return LoaderState(stub: stub, loader: try await read(loaderSlot), apps: apps, capabilities: caps, ownLoader: own)
+    var state = LoaderState(stub: stub, loader: try await read(loaderSlot), apps: apps, capabilities: caps, ownLoader: own)
+    state.infoReads = reads + 1
+    return state
 }

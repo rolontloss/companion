@@ -21,7 +21,7 @@ import Testing
         try d.write(to: url)
         if let size { let f = try FileHandle(forWritingTo: url); try f.truncate(atOffset: UInt64(size)); try f.close() }
         model.fileError = nil
-        return await model.pick(url, WatchModel())
+        return await model.pick(url, Watch.isolated())
     }
 
     @Test func aWholeImageForThisWatch() async throws {

@@ -105,7 +105,7 @@ import tools.fmc.companion.wire.parseHeader
 // kinds `patched`, `custom`, `stock` and `loader`), checked right after each connect. The user picks the firmware;
 // updates are offered within the line last installed from here (wire/Ota.kt `firmwareLine`). The App Loader updates
 // from here over K; a firmware goes over the stock OTA (wire/Ota.kt, as fmc.tools' flashFirmware), from fmc.tools or
-// from a file on the phone. As ios/App/Firmware.swift.
+// from a file on the phone. As ios/App/Settings/Firmware.swift.
 
 object FirmwareModel {
     /**

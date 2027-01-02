@@ -42,7 +42,7 @@ up, ~200 ms after the connect in the emulator. It is checked against `rescue-vec
 `tools/rescue-vectors.ts` from the site's own `Watch.authenticate`, `Watch.pair`, `Watch.fetchInfo` (the time) and
 `Watch.factoryReset`.
 
-- iOS (`ios/App/Rescue.swift`): CoreBluetooth on its own queue; a pending `connect` to each known peripheral (no
+- iOS (`ios/App/Settings/Rescue.swift`): CoreBluetooth on its own queue; a pending `connect` to each known peripheral (no
   timeout, so the controller connects on the next advertisement) and a duplicate-reporting scan that connects again
   on any advertisement seen while disconnected. Only service FFF0 and FFF1/FFF2 are discovered; iOS exchanges the MTU
   itself.

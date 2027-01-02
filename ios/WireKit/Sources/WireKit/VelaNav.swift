@@ -167,7 +167,7 @@ public enum VelaAsk: Equatable, Sendable {
 
 
 /// A route ready to follow: its line in metres from an origin, and its turns by distance along it. Built from
-/// MapKit's MKRoute (App/Navigation.swift), or any router that gives a line and step lengths.
+/// MapKit's MKRoute (App/Services/Navigation.swift), or any router that gives a line and step lengths.
 public struct NavRoute: Sendable {
     public struct Turn: Sendable {
         /// metres along the route where it is

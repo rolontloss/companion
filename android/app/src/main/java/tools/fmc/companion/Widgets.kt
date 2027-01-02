@@ -101,7 +101,7 @@ import tools.fmc.companion.wire.watchDevice
 
 // The cards right of the watch face, as Nothing X's Widgets page edits them (docs/widgets.md). Read and written whole
 // over the stock session (wire/Cards.kt), so Nothing X has to be closed, as for a face. Edits stay on the phone until
-// Save. Port of ios/App/Widgets.swift.
+// Save. Port of ios/App/Watch/WidgetsView.swift.
 
 /** ios/App/Widgets/widgets.json (an asset here): the firmware's own widgets by family. */
 class WidgetCatalog(json: JSONObject) {

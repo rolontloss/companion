@@ -2,13 +2,12 @@ import MapKit
 import SwiftUI
 import WireKit
 
-/// The Directions tab: search a place, start, and the turns go to Vela Nav on the watch.
-struct DirectionsTab: View {
+/// Vela Nav's Directions, on its page in the Apps tab: search a place, start, and the turns go to Vela Nav on the watch.
+struct DirectionsView: View {
     @State private var nav = Navigator.shared
     @State private var query = ""
 
     var body: some View {
-        NavigationStack {
             List {
                 WatchSection(link: nav.watch)
                 if let p = nav.locationProblem {
@@ -38,7 +37,6 @@ struct DirectionsTab: View {
             .onChange(of: query) { if $1.isEmpty { Task { await nav.search("") } } }
             .overlay { if nav.searching { ProgressView() } }
             .onAppear { nav.prepareLocation() }
-        }
     }
 }
 

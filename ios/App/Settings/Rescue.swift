@@ -29,7 +29,7 @@ import WireKit
 
     /// The dials `Remove custom faces` keeps: the stock ones of the list the watch last reported.
     static var keep: (ids: [UInt32], active: Int)? {
-        let listed = UserDefaults.standard.array(forKey: "faces-on-watch-all") as? [UInt32] ?? []
+        let listed = Watch.shared.faces.all
         return rescueKeep(listed: listed, stock: Set(DialSlot.stock.keys))
     }
 

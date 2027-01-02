@@ -11,13 +11,20 @@ public let isNightlyBuild = true
 public let isNightlyBuild = false
 #endif
 
-/// Where the page of a store app is. Reviewed and merged with the app, so only that repo's pages ever run; a nightly
-/// build reads the branch it was built with, the rolontloss fork's `nightly`. File imports get a smaller bridge.
+/// Where the page of a store app is. Reviewed and merged with the app, so only that repo's pages ever run. A nightly
+/// build reads the rolontloss fork at `commit`, the apps commit it was built with (its `BuildInfo.json`), so the page
+/// matches the apps of the same night; without one, the fork's `nightly` branch. File imports get a smaller bridge.
 /// ponytail: straight from GitHub; a file field on the store's record if GitHub ever is a problem
-public func settingsPageURL(_ slug: String, figos: Bool = false) -> URL {
-    URL(string: isNightlyBuild ? "https://raw.githubusercontent.com/rolontloss/apps/nightly"
+public func settingsPageURL(_ slug: String, figos: Bool = false, commit: String? = nil) -> URL {
+    URL(string: isNightlyBuild ? "https://raw.githubusercontent.com/rolontloss/apps/\(commit ?? "nightly")"
                                : "https://raw.githubusercontent.com/fmctools/apps/main")!
         .appending(path: figos ? "figos" : "apps").appending(path: slug).appending(path: "settings.html")
+}
+
+/// The page a build carries for `slug` in its bundle (`SettingsPages/<apps|figos>/<slug>/settings.html`, copied from
+/// the apps checkout at build time), as a path below the bundle's resources.
+public func bundledSettingsPagePath(_ slug: String, figos: Bool = false) -> String {
+    "SettingsPages/\(figos ? "figos" : "apps")/\(slug)/settings.html"
 }
 
 /// The page behind our policy and bridge. They come first: no script of the page runs before them, and a policy the

@@ -72,7 +72,7 @@
 
 ### Task 4: The hosts
 
-**Files:** Modify `ios/App/PhoneServices.swift`, `android/app/src/main/java/tools/fmc/companion/Services.kt`, and wherever each platform words a job for the Apps tab.
+**Files:** Modify `ios/App/Services/PhoneServices.swift`, `android/app/src/main/java/tools/fmc/companion/Services.kt`, and wherever each platform words a job for the Apps tab.
 
 - [ ] **Step 1:** iOS: add `.hourly` to the WeatherKit call and its cache; build `WeatherHours` from the forecast entries from the current hour on (`isDaylight` → `night`, `precipitationChance`).
 - [ ] **Step 2:** Android: add `&hourly=temperature_2m,weather_code,precipitation_probability,is_day` to the URL; `weather(days, hours)` starts at the entry of the current local hour in `hourly.time`.
